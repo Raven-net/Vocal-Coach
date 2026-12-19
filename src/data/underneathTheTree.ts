@@ -1,0 +1,493 @@
+import { barBeatToTick, tickToSeconds } from '../audio/midiParser';
+import type { ChordMark, LyricLine, LyricToken, MidiNote, ParsedSong } from '../types/music';
+
+/**
+ * Exact syllable-to-MIDI-note map for Underneath_the_Tree_C_Dur_Band.mid
+ * Verified against 05_Gesang_Noten_und_Liedtext.pdf and MIDI Track 1 (Gesang).
+ */
+
+const CHORUS_BASE_SYLLABLES: string[] = [
+  // Bars 5-6 (0..6)
+  "You're", 'here', '—', 'where', 'you', 'should', 'be.',
+  // Bars 7-8 (7..17)
+  'Snow', 'is', 'fall-', '-ing', 'as', 'the', 'car-', '-ol-', '-ers', 'sing.', 'It',
+  // Bars 9-10 (18..25)
+  'just', 'was-', "-n't", 'the', 'same,', '—', '—', 'a-',
+  // Bars 11-12 (26..33)
+  '-lone', 'on', 'Christ-', '-mas', 'day.', '—', '—', '—',
+  // Bars 13-14 (34..41)
+  'Pres-', '-ents,', 'what', 'a', 'beau-', '-ti-', '-ful', 'sight.',
+  // Bars 15-16 (42..52)
+  "Don't", 'mean', 'a', 'thing', 'if', 'you', "ain't", 'hold-', '-ing', 'me', 'tight.',
+  // Bars 17-18 (53..59)
+  "You're", 'all', 'that', 'I', 'need', '—', '—',
+  // Bars 19-20 (60..67)
+  'un-', '-der-', '-neath', 'the', 'tree.', '—', '—', '—',
+];
+
+const VERSE_1_SYLLABLES: string[] = [
+  // Bar 21 (0)
+  '—',
+  // Bar 22 (1..7)
+  "I'm", 'gon-', '-na', 'hold', '—', '—', 'you',
+  // Bar 23 (8..12)
+  '—', '—', 'close.', '—', '—',
+  // Bar 24 (13..14)
+  '—', '',
+  // Bar 25 (15..20)
+  'Make', 'sure', 'that', 'you', 'know', '—',
+  // Bar 26 (21..22)
+  '—', '',
+  // Bar 27 (23..27)
+  'I', 'was', 'lost', 'be-', '-fore',
+  // Bar 28 (28..31)
+  '—', '—', '—', '—',
+  // Bar 29 (32)
+  'you.',
+  // Bar 30 (33..39)
+  'Christ-', '-mas', 'was', 'cold', '—', 'and', '—',
+  // Bar 31 (40..44)
+  '—', '—', 'gray.', '—', '—',
+  // Bar 32 (45..46)
+  '—', 'An-',
+  // Bar 33 (47..52)
+  '-oth-', '-er', 'hol-', '-i-', '-day', '—',
+  // Bar 34 (53..54)
+  '—', 'a-',
+  // Bar 35 (55..59)
+  '-lone', 'to', 'cel-', '-e-', '-brate.',
+  // Bar 36 (60..64)
+  '—', '—', '—', 'But', 'then,',
+];
+
+const VERSE_2_SYLLABLES: string[] = [
+  // Bar 59 (0)
+  '—',
+  // Bar 60 (1..7)
+  'what', 'I', 'was', 'look-', '-ing', '—', 'for.',
+  // Bar 61 (8..12)
+  '—', '—', '—', '—', '—',
+  // Bar 62 (13..14)
+  '—', 'A',
+  // Bar 63 (15..20)
+  'love', "that's", 'meant', 'for', 'me,', '—',
+  // Bar 64 (21..22)
+  '—', 'a',
+  // Bar 65 (23..27)
+  'heart', "that's", 'mine', 'com-', '-plete-',
+  // Bar 66 (28..31)
+  '—', '—', '—', '—',
+  // Bar 67 (32)
+  '-ly.',
+  // Bar 68 (33..39)
+  'Knocked', 'me', 'right', 'off', '—', 'my', '—',
+  // Bar 69 (40..44)
+  '—', '—', 'feet.', '—', '—',
+  // Bar 70 (45..46)
+  '—', 'And',
+  // Bar 71 (47..52)
+  'this', 'year', 'I', 'will', 'fall', '—',
+  // Bar 72 (53..54)
+  '—', 'with',
+  // Bar 73 (55..59)
+  'no', 'wor-', '-ries', 'at', 'all.',
+  // Bar 74 (60..64)
+  '—', '—', '—', "'Cause", 'you',
+];
+
+const PRE_CHORUS_1_SYLLABLES: string[] = [
+  '—', 'one', 'day,', '—', '',
+  'ev-', "-'ry-", '-thing', 'changed.', '—',
+  "You're", 'all', 'I', 'need', '—', '—', '—',
+  'un-', '-der-', '-neath', 'the', 'tree.', '—',
+];
+
+const PRE_CHORUS_2_SYLLABLES: string[] = [
+  '—', 'are', 'near', '—', 'and',
+  'ev-', "-'ry-", "-thing's", 'clear.', '—',
+  "You're", 'all', 'I', 'need', '—', '—', '—',
+  'un-', '-der-', '-neath', 'the', 'tree.', '—',
+];
+
+const BRIDGE_SYLLABLES: string[] = [
+  '—', 'one', 'day,', '—',
+  'ev-', "-'ry-", '-thing', 'changed.', '—',
+  "You're", 'all', 'I', 'need', '—', '—', '—',
+  'un-', '-der-', '-neath', 'the', 'tree.', '—', '—',
+];
+
+const OUTRO_SYLLABLES: string[] = [
+  '—', '—', 'All', '—', '—',
+  '—', '—', 'of', 'me.', '—',
+  'un-', '-der-', '-neath', '—', '—', '—',
+  'un-', '-der-', '-neath', '—', 'the', 'tree.', '—', '—',
+];
+
+const SECTION_HINTS: Record<string, { hint: string; dynamics: string }> = {
+  Intro: { hint: '4 Takte Klavier-Intro — Takt 4 Band-Auftakt!', dynamics: 'mp → f' },
+  'Chorus 1': { hint: 'Volle Band — klar & strahlend singen!', dynamics: 'f' },
+  'Verse 1': { hint: 'Entspannter Groove — entspannt erzählen', dynamics: 'mf' },
+  'Pre-Chorus 1': { hint: 'Steigerung auf „underneath the tree!“', dynamics: 'mf → f' },
+  'Chorus 2': { hint: 'Volle Band — am Ende Auftakt „I found…“', dynamics: 'f' },
+  'Verse 2': { hint: '2. Strophe — locker im Swing bleiben', dynamics: 'mf' },
+  'Pre-Chorus 2': { hint: 'Steigerung zurück in Chorus 3!', dynamics: 'mf → f' },
+  'Chorus 3': { hint: 'Refrain vor dem Instrumental-Solo', dynamics: 'f' },
+  'Solo (Coda I)': { hint: '16 Takte Band-Solo — Einsatz Takt 112 Schlag 4: „And then…“', dynamics: 'f' },
+  'Bridge (ruhig)': { hint: 'Gänsehaut-Moment! Ruhig starten → hoch & kraftvoll auf E5!', dynamics: 'mp → f' },
+  'Chorus 4': { hint: 'Großes Finale! Am Ende Auftakt „tonight!“', dynamics: 'f' },
+  'Outro (1. Durchgang)': { hint: '„All of me… underneath, underneath the tree“ (1/2)', dynamics: 'f' },
+  'Outro (2. Durchgang)': { hint: '„All of me… underneath, underneath the tree“ (2/2)', dynamics: 'f' },
+  'Schlussakkord (C)': { hint: '„…tree!“ gemeinsam 4 Schläge aushalten!', dynamics: 'f' },
+};
+
+// Chord progressions relative to section start (1-based bar offset, beat, symbol)
+const CHORUS_CHORDS: [number, number, string][] = [
+  [0, 1, 'C'],
+  [2, 1, 'Em'],
+  [4, 1, 'B♭'],
+  [6, 1, 'Dm7'],
+  [7, 1, 'Fm'],
+  [7, 3, 'G7'],
+  [8, 1, 'C'],
+  [10, 1, 'Em'],
+  [12, 1, 'B♭'],
+  [14, 1, 'Dm7'],
+  [15, 1, 'Fm'],
+  [15, 3, 'G7'],
+];
+
+const VERSE_CHORDS: [number, number, string][] = [
+  [0, 1, 'C'],
+  [2, 1, 'Em'],
+  [3, 4, 'E♭m'],
+  [4, 1, 'Dm'],
+  [6, 1, 'Fm'],
+  [7, 1, 'G7sus'],
+  [8, 1, 'C'],
+  [10, 1, 'Em'],
+  [11, 4, 'E♭m'],
+  [12, 1, 'Dm'],
+  [14, 1, 'Fm'],
+  [15, 1, 'G7sus'],
+  [15, 3, 'Em/G'],
+];
+
+const PRE_CHORUS_CHORDS: [number, number, string][] = [
+  [0, 1, 'F♯m7♭5'],
+  [1, 1, 'Fm'],
+  [2, 1, 'C/E'],
+  [2, 3, 'E/G♯'],
+  [3, 1, 'Am'],
+  [3, 3, 'C/E'],
+  [4, 1, 'D7'],
+  [5, 1, 'G5'],
+];
+
+const OUTRO_CHORDS: [number, number, string][] = [
+  [0, 1, 'C'],
+  [2, 1, 'Em'],
+  [4, 1, 'B♭'],
+  [6, 1, 'Dm7'],
+  [7, 1, 'Fm'],
+  [7, 3, 'G7'],
+];
+
+interface PhraseSpec {
+  sectionName: string;
+  startNoteIdx: number;
+  endNoteIdx: number; // inclusive
+  pickupFromPrevSection?: { sectionName: string; indices: number[] };
+}
+
+function buildLineFromNotes(
+  id: string,
+  sectionName: string,
+  notes: MidiNote[]
+): LyricLine | null {
+  const tokens: LyricToken[] = [];
+  for (const n of notes) {
+    const raw = (n.lyric ?? '').trim();
+    if (!raw || raw === '—') {
+      // Extend previous token's end time across sustained/tied notes
+      if (tokens.length > 0) {
+        tokens[tokens.length - 1].endTime = Math.max(tokens[tokens.length - 1].endTime, n.endTime);
+      }
+      continue;
+    }
+    const clean = raw.replace(/^-/, '').replace(/-$/, '');
+    const joinNext = raw.endsWith('-');
+    tokens.push({
+      text: clean,
+      startTime: n.startTime,
+      endTime: n.endTime,
+      noteId: n.id,
+      joinNext,
+    });
+  }
+  if (tokens.length === 0) return null;
+
+  let text = '';
+  for (let i = 0; i < tokens.length; i++) {
+    text += tokens[i].text;
+    if (i < tokens.length - 1 && !tokens[i].joinNext) {
+      text += ' ';
+    }
+  }
+
+  return {
+    id,
+    sectionName,
+    startTime: tokens[0].startTime,
+    endTime: tokens[tokens.length - 1].endTime,
+    text,
+    tokens,
+  };
+}
+
+export function enrichUnderneathTheTree(song: ParsedSong): ParsedSong {
+  const tpqn = song.ticksPerQuarter;
+  const vocalTrack = song.tracks[song.defaultVocalTrackIndex];
+
+  // Friendly German display names for the 7 band tracks
+  const friendlyNames: Record<string, string> = {
+    'Gesang (Melodie - C-Dur)': 'Gesang (Melodie)',
+    'Klavier - Rechte Hand (C-Dur)': 'Klavier (Rechte Hand)',
+    'Klavier - Linke Hand (C-Dur)': 'Klavier (Linke Hand)',
+    'Gitarre 1 - LEICHT (3 Finger, keine Achtel)': 'Gitarre 1 (Leicht)',
+    'Gitarre 2 - Triad-Akkorde (D-G-B)': 'Gitarre 2 (Akkorde)',
+    'E-Bass (C-Dur)': 'E-Bass',
+    'Schlagzeug (Drums)': 'Schlagzeug (Drums)',
+  };
+
+  for (const t of song.tracks) {
+    if (friendlyNames[t.name]) {
+      t.displayName = friendlyNames[t.name];
+    }
+  }
+
+  // Enrich sections with hints & dynamics
+  for (const sec of song.sections) {
+    const info = SECTION_HINTS[sec.name];
+    if (info) {
+      sec.hint = info.hint;
+      sec.dynamics = info.dynamics;
+    }
+  }
+
+  // Build chord marks aligned to exact bars
+  const chords: ChordMark[] = [];
+  const addChords = (baseBar: number, list: [number, number, string][]) => {
+    for (const [offset, beat, symbol] of list) {
+      const bar = baseBar + offset;
+      const tick = barBeatToTick(bar, beat, tpqn, 4);
+      chords.push({
+        bar,
+        beat,
+        time: tickToSeconds(tick, song.tempos, tpqn),
+        symbol,
+      });
+    }
+  };
+
+  addChords(1, [
+    [0, 1, 'C'],
+    [0, 3, 'Em6/B'],
+    [1, 1, 'Am7'],
+    [1, 3, 'C/G'],
+    [2, 1, 'Fm'],
+    [3, 1, 'G5'],
+  ]);
+  addChords(5, CHORUS_CHORDS);
+  addChords(21, VERSE_CHORDS);
+  addChords(37, PRE_CHORUS_CHORDS);
+  addChords(43, CHORUS_CHORDS);
+  addChords(59, VERSE_CHORDS);
+  addChords(75, PRE_CHORUS_CHORDS);
+  addChords(81, CHORUS_CHORDS);
+  addChords(97, CHORUS_CHORDS);
+  addChords(113, PRE_CHORUS_CHORDS);
+  addChords(119, CHORUS_CHORDS);
+  addChords(135, OUTRO_CHORDS);
+  addChords(143, OUTRO_CHORDS);
+  addChords(151, [[0, 1, 'C']]);
+
+  song.chords = chords;
+
+  if (!vocalTrack) return song;
+
+  // Group vocal notes by section
+  const secNotes = new Map<string, MidiNote[]>();
+  for (const sec of song.sections) {
+    const ns = vocalTrack.notes.filter((n) => n.startTick >= sec.startTick && n.startTick < sec.endTick);
+    secNotes.set(sec.name, ns);
+  }
+
+  const assignSyllables = (sectionName: string, syllables: string[]) => {
+    const ns = secNotes.get(sectionName);
+    if (!ns) return;
+    for (let i = 0; i < Math.min(ns.length, syllables.length); i++) {
+      ns[i].lyric = syllables[i];
+    }
+  };
+
+  assignSyllables('Chorus 1', [...CHORUS_BASE_SYLLABLES, 'To-', '-night,']);
+  assignSyllables('Verse 1', VERSE_1_SYLLABLES);
+  assignSyllables('Pre-Chorus 1', PRE_CHORUS_1_SYLLABLES);
+  assignSyllables('Chorus 2', [...CHORUS_BASE_SYLLABLES, 'I', 'found']);
+  assignSyllables('Verse 2', VERSE_2_SYLLABLES);
+  assignSyllables('Pre-Chorus 2', PRE_CHORUS_2_SYLLABLES);
+  assignSyllables('Chorus 3', CHORUS_BASE_SYLLABLES);
+  assignSyllables('Solo (Coda I)', ['And', 'then']);
+  assignSyllables('Bridge (ruhig)', BRIDGE_SYLLABLES);
+  assignSyllables('Chorus 4', [...CHORUS_BASE_SYLLABLES, 'to-', '-night.']);
+  assignSyllables('Outro (1. Durchgang)', OUTRO_SYLLABLES);
+  assignSyllables('Outro (2. Durchgang)', OUTRO_SYLLABLES);
+  assignSyllables('Schlussakkord (C)', ['tree!']);
+
+  // Build synced Karaoke lyric lines
+  const lines: LyricLine[] = [];
+
+  const pushCue = (id: string, sectionName: string, startTime: number, endTime: number, text: string) => {
+    lines.push({
+      id,
+      sectionName,
+      startTime,
+      endTime,
+      text,
+      tokens: [{ text, startTime, endTime }],
+      isCue: true,
+    });
+  };
+
+  const introSec = song.sections.find((s) => s.name === 'Intro');
+  if (introSec) {
+    pushCue('cue-intro', 'Intro', introSec.startTime, introSec.endTime - 0.1, '🎹 Klavier-Intro (4 Takte) — mach dich bereit!');
+  }
+
+  const addPhrases = (specs: PhraseSpec[]) => {
+    for (const spec of specs) {
+      const ns = secNotes.get(spec.sectionName) ?? [];
+      const collected: MidiNote[] = [];
+      if (spec.pickupFromPrevSection) {
+        const prevNs = secNotes.get(spec.pickupFromPrevSection.sectionName) ?? [];
+        for (const idx of spec.pickupFromPrevSection.indices) {
+          if (prevNs[idx]) collected.push(prevNs[idx]);
+        }
+      }
+      for (let i = spec.startNoteIdx; i <= spec.endNoteIdx; i++) {
+        if (ns[i]) collected.push(ns[i]);
+      }
+      const line = buildLineFromNotes(`line-${lines.length}`, spec.sectionName, collected);
+      if (line) lines.push(line);
+    }
+  };
+
+  const chorusPhrases = (name: string): PhraseSpec[] => [
+    { sectionName: name, startNoteIdx: 0, endNoteIdx: 6 }, // You're here where you should be.
+    { sectionName: name, startNoteIdx: 7, endNoteIdx: 16 }, // Snow is falling as the carolers sing.
+    { sectionName: name, startNoteIdx: 17, endNoteIdx: 33 }, // It just wasn't the same, alone on Christmas day.
+    { sectionName: name, startNoteIdx: 34, endNoteIdx: 41 }, // Presents, what a beautiful sight.
+    { sectionName: name, startNoteIdx: 42, endNoteIdx: 52 }, // Don't mean a thing if you ain't holding me tight.
+    { sectionName: name, startNoteIdx: 53, endNoteIdx: 67 }, // You're all that I need underneath the tree.
+  ];
+
+  // Chorus 1
+  addPhrases(chorusPhrases('Chorus 1'));
+
+  // Verse 1
+  addPhrases([
+    {
+      sectionName: 'Verse 1',
+      startNoteIdx: 0,
+      endNoteIdx: 13,
+      pickupFromPrevSection: { sectionName: 'Chorus 1', indices: [68, 69] },
+    }, // Tonight, I'm gonna hold you close.
+    { sectionName: 'Verse 1', startNoteIdx: 15, endNoteIdx: 32 }, // Make sure that you know, I was lost before you.
+    { sectionName: 'Verse 1', startNoteIdx: 33, endNoteIdx: 45 }, // Christmas was cold and gray.
+    { sectionName: 'Verse 1', startNoteIdx: 46, endNoteIdx: 62 }, // Another holiday alone to celebrate.
+  ]);
+
+  // Pre-Chorus 1
+  addPhrases([
+    {
+      sectionName: 'Pre-Chorus 1',
+      startNoteIdx: 0,
+      endNoteIdx: 9,
+      pickupFromPrevSection: { sectionName: 'Verse 1', indices: [63, 64] },
+    }, // But then, one day, ev'rything changed.
+    { sectionName: 'Pre-Chorus 1', startNoteIdx: 10, endNoteIdx: 22 }, // You're all I need underneath the tree.
+  ]);
+
+  // Chorus 2
+  addPhrases(chorusPhrases('Chorus 2'));
+
+  // Verse 2
+  addPhrases([
+    {
+      sectionName: 'Verse 2',
+      startNoteIdx: 0,
+      endNoteIdx: 13,
+      pickupFromPrevSection: { sectionName: 'Chorus 2', indices: [68, 69] },
+    }, // I found what I was looking for.
+    { sectionName: 'Verse 2', startNoteIdx: 14, endNoteIdx: 32 }, // A love that's meant for me, a heart that's mine completely.
+    { sectionName: 'Verse 2', startNoteIdx: 33, endNoteIdx: 45 }, // Knocked me right off my feet.
+    { sectionName: 'Verse 2', startNoteIdx: 46, endNoteIdx: 62 }, // And this year I will fall with no worries at all.
+  ]);
+
+  // Pre-Chorus 2
+  addPhrases([
+    {
+      sectionName: 'Pre-Chorus 2',
+      startNoteIdx: 0,
+      endNoteIdx: 9,
+      pickupFromPrevSection: { sectionName: 'Verse 2', indices: [63, 64] },
+    }, // 'Cause you are near, and ev'rything's clear.
+    { sectionName: 'Pre-Chorus 2', startNoteIdx: 10, endNoteIdx: 22 }, // You're all I need underneath the tree.
+  ]);
+
+  // Chorus 3
+  addPhrases(chorusPhrases('Chorus 3'));
+
+  // Solo cue
+  const soloSec = song.sections.find((s) => s.name === 'Solo (Coda I)');
+  if (soloSec) {
+    const soloNotes = secNotes.get('Solo (Coda I)') ?? [];
+    const cueEnd = soloNotes[0] ? soloNotes[0].startTime - 0.15 : soloSec.endTime - 0.5;
+    pushCue('cue-solo', 'Solo (Coda I)', soloSec.startTime, cueEnd, '🎷 Instrumental-Solo (16 Takte) — Einsatz: „And then…“');
+  }
+
+  // Bridge
+  addPhrases([
+    {
+      sectionName: 'Bridge (ruhig)',
+      startNoteIdx: 0,
+      endNoteIdx: 8,
+      pickupFromPrevSection: { sectionName: 'Solo (Coda I)', indices: [0, 1] },
+    }, // And then one day, ev'rything changed.
+    { sectionName: 'Bridge (ruhig)', startNoteIdx: 9, endNoteIdx: 22 }, // You're all I need underneath the tree!
+  ]);
+
+  // Chorus 4 (including "tonight." on final line)
+  addPhrases([
+    { sectionName: 'Chorus 4', startNoteIdx: 0, endNoteIdx: 6 },
+    { sectionName: 'Chorus 4', startNoteIdx: 7, endNoteIdx: 16 },
+    { sectionName: 'Chorus 4', startNoteIdx: 17, endNoteIdx: 33 },
+    { sectionName: 'Chorus 4', startNoteIdx: 34, endNoteIdx: 41 },
+    { sectionName: 'Chorus 4', startNoteIdx: 42, endNoteIdx: 52 },
+    { sectionName: 'Chorus 4', startNoteIdx: 53, endNoteIdx: 69 }, // You're all that I need underneath the tree tonight.
+  ]);
+
+  // Outro 1 & 2
+  addPhrases([
+    { sectionName: 'Outro (1. Durchgang)', startNoteIdx: 0, endNoteIdx: 9 }, // All of me.
+    { sectionName: 'Outro (1. Durchgang)', startNoteIdx: 10, endNoteIdx: 23 }, // underneath, underneath the tree.
+    { sectionName: 'Outro (2. Durchgang)', startNoteIdx: 0, endNoteIdx: 9 }, // All of me.
+    { sectionName: 'Outro (2. Durchgang)', startNoteIdx: 10, endNoteIdx: 23 }, // underneath, underneath the tree.
+    { sectionName: 'Schlussakkord (C)', startNoteIdx: 0, endNoteIdx: 0 }, // tree!
+  ]);
+
+  lines.sort((a, b) => a.startTime - b.startTime);
+  song.lyricLines = lines;
+
+  return song;
+}
