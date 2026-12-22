@@ -1,5 +1,12 @@
 import { barBeatToTick, tickToSeconds } from '../audio/midiParser';
-import type { ChordMark, LyricLine, LyricToken, MidiNote, ParsedSong } from '../types/music';
+import type {
+  ChordMark,
+  LyricLine,
+  LyricToken,
+  MidiNote,
+  MidiTrack,
+  ParsedSong,
+} from '../types/music';
 
 /**
  * Exact syllable-to-MIDI-note map for Underneath_the_Tree_C_Dur_Band.mid
@@ -492,6 +499,9 @@ export function enrichUnderneathTheTree(song: ParsedSong): ParsedSong {
   // Annotate exact sheet-music TAB positions (matching MusicXML & PDFs) for Guitar 1, Guitar 2 Triads (D-G-B), and E-Bass
   annotateUnderneathTheTreeTabs(song);
 
+  // Add the super-easy Melody Guitar arrangement from 01_Gitarre_1_ganz_einfach_TAB_und_Bausteine.pdf
+  addSuperEasyMelodyGuitarTrack(song);
+
   return song;
 }
 
@@ -539,7 +549,8 @@ const BASS_EXACT_TABS: Record<number, { string: number; fret: number }> = {
 function annotateUnderneathTheTreeTabs(song: ParsedSong): void {
   for (const track of song.tracks) {
     const lower = track.name.toLowerCase();
-    if (lower.includes('gitarre 1')) {
+    if (lower.includes('gitarre 1') && !lower.includes('ganz einfach')) {
+      track.exclusiveGroup = 'guitar-1';
       for (const n of track.notes) {
         const pos = GUITAR_1_EXACT_TABS[n.pitch];
         if (pos) {
@@ -578,4 +589,170 @@ function annotateUnderneathTheTreeTabs(song: ParsedSong): void {
       }
     }
   }
+}
+
+const SUPER_EASY_GUITAR_TRACK_NAME = 'Gitarre 1 - GANZ EINFACH (G/B-Saite, Ganze & Halbe)';
+
+interface SuperEasyStep {
+  barOffset: number; // 0-based offset within building block
+  beat: number; // 1-based beat within 4/4 bar
+  durationBeats: number; // 2 = half note, 4 = whole note
+  stringNumber: number; // 2 = B string (open 59), 3 = G string (open 55)
+  fret: number; // 0..3
+}
+
+// Exact building blocks from 01_Gitarre_1_ganz_einfach_TAB_und_Bausteine.pdf:
+// Baustein A (8 bars, 12 notes): G2-G0 | G0 | G2-G0 | G0 | B3 | B3-B1 | B1 | G1-G0
+const SUPER_EASY_BAUSTEIN_A: SuperEasyStep[] = [
+  { barOffset: 0, beat: 1, durationBeats: 2, stringNumber: 3, fret: 2 }, // A3 (G-Saite Bund 2)
+  { barOffset: 0, beat: 3, durationBeats: 2, stringNumber: 3, fret: 0 }, // G3 (G-Saite leer)
+  { barOffset: 1, beat: 1, durationBeats: 4, stringNumber: 3, fret: 0 }, // G3
+  { barOffset: 2, beat: 1, durationBeats: 2, stringNumber: 3, fret: 2 }, // A3
+  { barOffset: 2, beat: 3, durationBeats: 2, stringNumber: 3, fret: 0 }, // G3
+  { barOffset: 3, beat: 1, durationBeats: 4, stringNumber: 3, fret: 0 }, // G3
+  { barOffset: 4, beat: 1, durationBeats: 4, stringNumber: 2, fret: 3 }, // D4 (B-Saite Bund 3)
+  { barOffset: 5, beat: 1, durationBeats: 2, stringNumber: 2, fret: 3 }, // D4
+  { barOffset: 5, beat: 3, durationBeats: 2, stringNumber: 2, fret: 1 }, // C4 (B-Saite Bund 1)
+  { barOffset: 6, beat: 1, durationBeats: 4, stringNumber: 2, fret: 1 }, // C4
+  { barOffset: 7, beat: 1, durationBeats: 2, stringNumber: 3, fret: 1 }, // Ab3 (G-Saite Bund 1)
+  { barOffset: 7, beat: 3, durationBeats: 2, stringNumber: 3, fret: 0 }, // G3
+];
+
+// Baustein B (6 bars, 8 notes, Pre-Chorus 1, Pre-Chorus 2 & Bridge): G2 | G1 | G0-G1 | G2-G0 | G2 | G0
+const SUPER_EASY_BAUSTEIN_B: SuperEasyStep[] = [
+  { barOffset: 0, beat: 1, durationBeats: 4, stringNumber: 3, fret: 2 }, // A3
+  { barOffset: 1, beat: 1, durationBeats: 4, stringNumber: 3, fret: 1 }, // Ab3
+  { barOffset: 2, beat: 1, durationBeats: 2, stringNumber: 3, fret: 0 }, // G3
+  { barOffset: 2, beat: 3, durationBeats: 2, stringNumber: 3, fret: 1 }, // Ab3
+  { barOffset: 3, beat: 1, durationBeats: 2, stringNumber: 3, fret: 2 }, // A3
+  { barOffset: 3, beat: 3, durationBeats: 2, stringNumber: 3, fret: 0 }, // G3
+  { barOffset: 4, beat: 1, durationBeats: 4, stringNumber: 3, fret: 2 }, // A3
+  { barOffset: 5, beat: 1, durationBeats: 4, stringNumber: 3, fret: 0 }, // G3
+];
+
+const GUITAR_OPEN_MIDI_BY_STRING: Record<number, number> = {
+  1: 64, // e
+  2: 59, // B
+  3: 55, // G
+  4: 50, // D
+  5: 45, // A
+  6: 40, // E
+};
+
+function addSuperEasyMelodyGuitarTrack(song: ParsedSong): void {
+  if (song.tracks.some((t) => t.name === SUPER_EASY_GUITAR_TRACK_NAME)) return;
+
+  const tpqn = song.ticksPerQuarter;
+  const trackIndex = song.tracks.length;
+
+  let maxNoteId = 0;
+  for (const t of song.tracks) {
+    for (const n of t.notes) {
+      if (n.id > maxNoteId) maxNoteId = n.id;
+    }
+  }
+  let nextId = maxNoteId + 1;
+
+  const notes: MidiNote[] = [];
+
+  const pushNote = (
+    bar: number,
+    beat: number,
+    durationBeats: number,
+    stringNumber: number,
+    fret: number,
+    fullSustain = false
+  ) => {
+    const startTick = barBeatToTick(bar, beat, tpqn, 4);
+    const fillFactor = fullSustain ? 1.0 : durationBeats >= 4 ? 0.96 : 0.94;
+    const endTick = startTick + Math.round(durationBeats * tpqn * fillFactor);
+    const startTime = tickToSeconds(startTick, song.tempos, tpqn);
+    const endTime = tickToSeconds(endTick, song.tempos, tpqn);
+    const pitch = GUITAR_OPEN_MIDI_BY_STRING[stringNumber] + fret;
+
+    notes.push({
+      id: nextId++,
+      trackIndex,
+      channel: 7,
+      pitch,
+      velocity: 96,
+      startTick,
+      endTick,
+      startTime,
+      endTime,
+      duration: Math.max(0.05, endTime - startTime),
+      string: stringNumber,
+      fret,
+    });
+  };
+
+  const pushBlock = (startBar: number, steps: SuperEasyStep[]) => {
+    for (const step of steps) {
+      pushNote(startBar + step.barOffset, step.beat, step.durationBeats, step.stringNumber, step.fret);
+    }
+  };
+
+  // Intro: Bars 1-3 Pause, Bar 4 G-Saite leer (Ganze Note)
+  pushNote(4, 1, 4, 3, 0);
+
+  // Refrain 1 (2x A: T.5, T.13) + Strophe 1 (2x A: T.21, T.29)
+  pushBlock(5, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(13, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(21, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(29, SUPER_EASY_BAUSTEIN_A);
+
+  // Pre-Chorus 1 (1x B: T.37)
+  pushBlock(37, SUPER_EASY_BAUSTEIN_B);
+
+  // Refrain 2 (2x A: T.43, T.51) + Strophe 2 (2x A: T.59, T.67)
+  pushBlock(43, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(51, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(59, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(67, SUPER_EASY_BAUSTEIN_A);
+
+  // Pre-Chorus 2 (1x B: T.75)
+  pushBlock(75, SUPER_EASY_BAUSTEIN_B);
+
+  // Refrain 3 (2x A: T.81, T.89) + Saxophon-Solo (2x A: T.97, T.105)
+  pushBlock(81, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(89, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(97, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(105, SUPER_EASY_BAUSTEIN_A);
+
+  // Bridge (1x B: T.113)
+  pushBlock(113, SUPER_EASY_BAUSTEIN_B);
+
+  // Refrain 4 (2x A: T.119, T.127) + Outro (2x A: T.135, T.143)
+  pushBlock(119, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(127, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(135, SUPER_EASY_BAUSTEIN_A);
+  pushBlock(143, SUPER_EASY_BAUSTEIN_A);
+
+  // Schluss (T.151: B-Saite, 1. Bund – Ganze Note lang klingen lassen!)
+  pushNote(151, 1, 4, 2, 1, true);
+
+  let minPitch = 127;
+  let maxPitch = 0;
+  for (const n of notes) {
+    if (n.pitch < minPitch) minPitch = n.pitch;
+    if (n.pitch > maxPitch) maxPitch = n.pitch;
+  }
+
+  const superEasyTrack: MidiTrack = {
+    index: trackIndex,
+    name: SUPER_EASY_GUITAR_TRACK_NAME,
+    displayName: 'Gitarre 1 (Ganz einfach)',
+    channel: 7,
+    program: 25,
+    isDrum: false,
+    category: 'guitar-acoustic',
+    notes,
+    minPitch,
+    maxPitch,
+    color: '#2dd4bf',
+    defaultMuted: true,
+    exclusiveGroup: 'guitar-1',
+  };
+
+  song.tracks.push(superEasyTrack);
 }

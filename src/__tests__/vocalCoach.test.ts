@@ -40,7 +40,7 @@ describe('MIDI Parser & Underneath the Tree enrichment', () => {
 
     expect(parsed.initialBpm).toBe(160);
     expect(parsed.totalBars).toBe(151);
-    expect(parsed.tracks.length).toBe(7);
+    expect(parsed.tracks.length).toBe(8); // 7 MIDI band tracks + Gitarre 1 (Ganz einfach)
     expect(parsed.sections.length).toBe(14);
     expect(parsed.defaultVocalTrackIndex).toBe(0);
 
@@ -246,6 +246,35 @@ describe('Guitar & Bass Tablature Mapper', () => {
     expect(bass.tabNotes.length).toBeGreaterThan(500);
     expect(bass.tabNotes.every((n) => n.stringNumber >= 2 && n.stringNumber <= 4)).toBe(true);
     expect(bass.tabNotes.every((n) => n.fret >= 0 && n.fret <= 4)).toBe(true);
+
+    // Gitarre 1 (Ganz einfach) from 01_Gitarre_1_ganz_einfach_TAB_und_Bausteine.pdf:
+    // 218 notes total (Intro T.4 + 16x Baustein A + 3x Baustein B + Schluss T.151), only G (3) & B (2) strings, frets 0..3
+    const superEasyTrack = parsed.tracks.find((t) => t.displayName === 'Gitarre 1 (Ganz einfach)');
+    expect(superEasyTrack).toBeDefined();
+    expect(superEasyTrack!.defaultMuted).toBe(true);
+    expect(superEasyTrack!.exclusiveGroup).toBe('guitar-1');
+    expect(superEasyTrack!.notes.length).toBe(218);
+
+    const g1Easy = mapNotesToTab(superEasyTrack!.notes, 'guitar', 0, parsed.chords);
+    expect(g1Easy.tabNotes.length).toBe(218);
+    expect(g1Easy.groups.length).toBe(218); // strictly monophonic (whole & half notes)
+    expect(g1Easy.tabNotes.every((n) => n.stringNumber === 2 || n.stringNumber === 3)).toBe(true);
+    expect(g1Easy.tabNotes.every((n) => n.fret >= 0 && n.fret <= 3)).toBe(true);
+
+    // Spot-check exact PDF notes:
+    // Note 0: Intro T.4 Beat 1 -> G-Saite leer (string 3, fret 0, MIDI 55)
+    expect(superEasyTrack!.notes[0]).toMatchObject({ startTick: 3 * 4 * 480, string: 3, fret: 0, pitch: 55 });
+    // Note 1..2: Refrain 1 T.5 (Baustein A start) -> G2 (Beat 1), G0 (Beat 3)
+    expect(superEasyTrack!.notes[1]).toMatchObject({ startTick: 4 * 4 * 480, string: 3, fret: 2, pitch: 57 });
+    expect(superEasyTrack!.notes[2]).toMatchObject({ startTick: (4 * 4 + 2) * 480, string: 3, fret: 0, pitch: 55 });
+    // Note 7: Refrain 1 T.9 (Bb) -> B-Saite Bund 3 (string 2, fret 3, MIDI 62)
+    expect(superEasyTrack!.notes[7]).toMatchObject({ startTick: 8 * 4 * 480, string: 2, fret: 3, pitch: 62 });
+    // Note 49: Pre-Chorus 1 T.37 (Baustein B start) -> G-Saite Bund 2 (string 3, fret 2, MIDI 57)
+    expect(superEasyTrack!.notes[49]).toMatchObject({ startTick: 36 * 4 * 480, string: 3, fret: 2, pitch: 57 });
+    // Note 56: Pre-Chorus 1 T.42 (Baustein B end, G5) -> G-Saite Bund 0 (string 3, fret 0, MIDI 55)
+    expect(superEasyTrack!.notes[56]).toMatchObject({ startTick: 41 * 4 * 480, string: 3, fret: 0, pitch: 55 });
+    // Last note (217): Schluss T.151 -> B-Saite Bund 1 (string 2, fret 1, MIDI 60)
+    expect(superEasyTrack!.notes[217]).toMatchObject({ startTick: 150 * 4 * 480, string: 2, fret: 1, pitch: 60 });
   });
 
   it('computes ergonomic Viterbi guitar & bass tabs for transposed / arbitrary MIDI notes', () => {

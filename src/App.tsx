@@ -111,7 +111,7 @@ function formatTime(sec: number): string {
 
 function createDefaultMix(song: ParsedSong): TrackMixState[] {
   return song.tracks.map((t) => ({
-    muted: false,
+    muted: Boolean(t.defaultMuted),
     solo: false,
     volume:
       t.category === 'vocal'
@@ -493,27 +493,64 @@ export default function App() {
     [practiceMode, song, getDefaultTrackForMode, startAudioInput]
   );
 
-  // Select any track as the active practice track
+  // Select any track as the active practice track (and keep exclusive variants like Gitarre 1 Leicht/Ganz einfach mutually exclusive in the mix)
   const handleSelectPracticeTrack = useCallback(
     (idx: number) => {
       if (!song || !song.tracks[idx]) return;
+      const prevTrack = song.tracks[activeTrackIndex];
+      const nextTrack = song.tracks[idx];
       setActiveTrackIndex(idx);
-      const t = song.tracks[idx];
+
+      if (nextTrack.exclusiveGroup) {
+        setMixStates((prev) => {
+          const prevAnySolo = prev.some((m) => m.solo);
+          const sameGroupSwitch = prevTrack?.exclusiveGroup === nextTrack.exclusiveGroup;
+          const prevWasAudible =
+            prev[activeTrackIndex] !== undefined
+              ? prevAnySolo
+                ? prev[activeTrackIndex].solo
+                : !prev[activeTrackIndex].muted
+              : true;
+          const nextShouldBeAudible = sameGroupSwitch ? prevWasAudible : true;
+
+          const next = prev.map((m, i) => {
+            const tr = song.tracks[i];
+            if (!tr || tr.exclusiveGroup !== nextTrack.exclusiveGroup) return m;
+            if (i === idx) {
+              return prevAnySolo
+                ? { ...m, solo: nextShouldBeAudible, muted: false }
+                : { ...m, muted: !nextShouldBeAudible };
+            }
+            return { ...m, muted: true, solo: false };
+          });
+          synthRef.current?.setMixStates(next);
+          return next;
+        });
+      }
+
       if (practiceMode === 'vocal') {
         setSong((prev) =>
-          prev ? { ...prev, vocalMinPitch: t.minPitch, vocalMaxPitch: t.maxPitch } : prev
+          prev ? { ...prev, vocalMinPitch: nextTrack.minPitch, vocalMaxPitch: nextTrack.maxPitch } : prev
         );
       }
     },
-    [song, practiceMode]
+    [song, activeTrackIndex, practiceMode]
   );
 
-  // Available guitar tracks for quick 1-tap switching (e.g. Gitarre 1 Leicht vs Gitarre 2 Akkorde)
+  // Available guitar tracks for quick 1-tap switching (sorted easiest -> chords)
   const guitarTracks = useMemo(() => {
     if (!song) return [];
-    return song.tracks.filter(
+    const list = song.tracks.filter(
       (t) => !t.isDrum && (t.category === 'guitar-acoustic' || t.category === 'guitar-electric')
     );
+    const rank = (name: string): number => {
+      const l = name.toLowerCase();
+      if (l.includes('ganz einfach')) return 0;
+      if (l.includes('leicht')) return 1;
+      if (l.includes('akkord') || l.includes('triad')) return 2;
+      return 3;
+    };
+    return [...list].sort((a, b) => rank(a.displayName) - rank(b.displayName) || a.index - b.index);
   }, [song]);
 
   // Sync loop range to synth
@@ -798,7 +835,15 @@ export default function App() {
           const track = song.tracks[i];
           if (!track) return m;
           if (preset === 'all') {
-            return { ...m, muted: false, solo: false };
+            const activeTr = song.tracks[activeTrackIndex];
+            const muteAlternate =
+              Boolean(track.defaultMuted && i !== activeTrackIndex) ||
+              Boolean(
+                activeTr?.exclusiveGroup &&
+                  track.exclusiveGroup === activeTr.exclusiveGroup &&
+                  i !== activeTrackIndex
+              );
+            return { ...m, muted: muteAlternate, solo: false };
           }
           if (preset === 'karaoke') {
             return { ...m, muted: i === activeTrackIndex, solo: false };
@@ -1198,9 +1243,9 @@ export default function App() {
           </div>
         )}
 
-        {/* Quick Guitar Track Switcher (when song has multiple guitar tracks, e.g. Gitarre 1 Leicht & Gitarre 2 Akkorde) */}
+        {/* Quick Guitar Track Switcher (e.g. Gitarre 1 Ganz einfach, Gitarre 1 Leicht, Gitarre 2 Akkorde) */}
         {song && practiceMode === 'guitar' && guitarTracks.length >= 2 && (
-          <div className="absolute bottom-2.5 left-16 sm:left-20 z-10 flex items-center gap-1 p-1 rounded-full bg-slate-900/88 border border-slate-700/80 backdrop-blur-md shadow-lg">
+          <div className="absolute bottom-2.5 left-14 sm:left-20 right-3 sm:right-auto z-10 flex flex-wrap items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-slate-900/88 border border-slate-700/80 backdrop-blur-md shadow-lg max-w-full">
             {guitarTracks.map((gt) => {
               const selected = gt.index === activeTrackIndex;
               return (
@@ -1208,7 +1253,7 @@ export default function App() {
                   key={gt.index}
                   type="button"
                   onClick={() => handleSelectPracticeTrack(gt.index)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition whitespace-nowrap ${
                     selected
                       ? 'bg-amber-400 text-slate-950 shadow'
                       : 'text-slate-300 hover:text-white'

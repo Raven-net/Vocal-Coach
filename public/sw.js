@@ -1,4 +1,4 @@
-const CACHE_NAME = 'band-coach-v2';
+const CACHE_NAME = 'band-coach-v3';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg', './songs/Underneath_the_Tree_C_Dur_Band.mid'];
 
 self.addEventListener('install', (event) => {

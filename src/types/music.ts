@@ -104,6 +104,8 @@ export interface MidiTrack {
   minPitch: number;
   maxPitch: number;
   color: string;
+  defaultMuted?: boolean;
+  exclusiveGroup?: string;
 }
 
 export interface SongSection {
