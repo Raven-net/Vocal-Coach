@@ -84,6 +84,19 @@ describe('YIN Vocal Pitch Detector', () => {
     expect(res.midi).toBeNull();
     expect(res.frequency).toBeNull();
   });
+
+  it('detects extended vocal octave range from low C2 to high E6 within 5 cents accuracy', () => {
+    const testMidis = [36, 40, 43, 48, 60, 72, 76, 81, 84, 88]; // C2..E6
+    for (const targetMidi of testMidis) {
+      const freq = midiToFrequency(targetMidi);
+      const buf = synthVocalWave(freq, 48000, 2048);
+      const res = detectPitchYIN(buf, 48000);
+      expect(res.midi).not.toBeNull();
+      const centsError = Math.abs((res.midi! - targetMidi) * 100);
+      expect(centsError).toBeLessThan(5);
+      expect(res.clarity).toBeGreaterThan(0.9);
+    }
+  });
 });
 
 describe('VocalScoringEngine', () => {
@@ -164,6 +177,72 @@ describe('VocalScoringEngine', () => {
 
     expect(sample.status).toBe('hit');
     expect(Math.abs(sample.centsOff)).toBeLessThan(1);
+  });
+
+  it('scores vocal octave shifts strictly and combines with semitone transpose', () => {
+    const engine = new VocalScoringEngine();
+    engine.setVocalNotes(sampleNotes);
+
+    // octaveShift: -1 -> target A4 (69) shifts to A3 (57)
+    const downHit = engine.recordFrame({
+      songTime: 1.4,
+      isPlaying: false,
+      sungMidi: 57.0,
+      frequency: midiToFrequency(57.0),
+      clarity: 0.95,
+      rms: 0.1,
+      transpose: 0,
+      octaveShift: -1,
+      tolerance: 'normal',
+      octaveAgnostic: false,
+    });
+    expect(downHit.sample.status).toBe('hit');
+    expect(Math.abs(downHit.sample.centsOff)).toBeLessThan(1);
+
+    const downMiss = engine.recordFrame({
+      songTime: 1.4,
+      isPlaying: false,
+      sungMidi: 69.0, // original octave must miss when strict octaveShift is -1
+      frequency: midiToFrequency(69.0),
+      clarity: 0.95,
+      rms: 0.1,
+      transpose: 0,
+      octaveShift: -1,
+      tolerance: 'normal',
+      octaveAgnostic: false,
+    });
+    expect(downMiss.sample.status).toBe('miss');
+
+    // octaveShift: +1 -> target A4 (69) shifts to A5 (81)
+    const upHit = engine.recordFrame({
+      songTime: 1.4,
+      isPlaying: false,
+      sungMidi: 81.0,
+      frequency: midiToFrequency(81.0),
+      clarity: 0.95,
+      rms: 0.1,
+      transpose: 0,
+      octaveShift: 1,
+      tolerance: 'normal',
+      octaveAgnostic: false,
+    });
+    expect(upHit.sample.status).toBe('hit');
+
+    // Combined transpose: -2 and octaveShift: -1 -> A4 (69) shifts to G3 (55)
+    const combinedHit = engine.recordFrame({
+      songTime: 1.4,
+      isPlaying: false,
+      sungMidi: 55.0,
+      frequency: midiToFrequency(55.0),
+      clarity: 0.95,
+      rms: 0.1,
+      transpose: -2,
+      octaveShift: -1,
+      tolerance: 'normal',
+      octaveAgnostic: false,
+    });
+    expect(combinedHit.sample.status).toBe('hit');
+    expect(Math.abs(combinedHit.sample.centsOff)).toBeLessThan(1);
   });
 
   it('parses LRC lyric files cleanly', () => {

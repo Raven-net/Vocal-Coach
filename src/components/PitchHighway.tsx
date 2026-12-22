@@ -171,9 +171,10 @@ export const PitchHighway: React.FC<PitchHighwayProps> = ({
       const plotY = topBarH;
       const plotH = height - topBarH - bottomPad;
 
-      // Pitch range (dynamic around vocal track + transpose)
-      const minPitch = curSong.vocalMinPitch + cfg.transpose - 2.5;
-      const maxPitch = curSong.vocalMaxPitch + cfg.transpose + 2.5;
+      // Pitch range (dynamic around vocal track + transpose + vocal octave shift)
+      const vocalShift = cfg.transpose + cfg.vocalOctaveShift * 12;
+      const minPitch = curSong.vocalMinPitch + vocalShift - 2.5;
+      const maxPitch = curSong.vocalMaxPitch + vocalShift + 2.5;
       const pitchSpan = Math.max(12, maxPitch - minPitch);
       const semitoneH = plotH / pitchSpan;
       const noteBarH = Math.max(14, Math.min(26, semitoneH * 0.86));
@@ -369,7 +370,7 @@ export const PitchHighway: React.FC<PitchHighwayProps> = ({
         if (note.startTime > visibleEnd) break;
         visibleNoteCount++;
 
-        const targetPitch = note.pitch + cfg.transpose;
+        const targetPitch = note.pitch + vocalShift;
         const x1 = timeToX(note.startTime);
         const x2 = timeToX(note.endTime);
         const barW = Math.max(8, x2 - x1 - 2);
@@ -581,7 +582,7 @@ export const PitchHighway: React.FC<PitchHighwayProps> = ({
       // 9. Celebratory Green Sparkles when hitting pitch
       if (playing && isHittingNow && activeNote && ts - lastSparkleAtRef.current > 42) {
         lastSparkleAtRef.current = ts;
-        const targetY = pitchToY(activeNote.pitch + cfg.transpose);
+        const targetY = pitchToY(activeNote.pitch + vocalShift);
         sparklesRef.current.push({
           x: playheadX,
           y: targetY + (Math.random() - 0.5) * noteBarH * 0.7,
@@ -675,7 +676,7 @@ export const PitchHighway: React.FC<PitchHighwayProps> = ({
       const sungNearest = latestSample?.midi !== null && latestSample?.midi !== undefined
         ? Math.round(latestSample.midi)
         : null;
-      const targetNearest = activeNote ? activeNote.pitch + cfg.transpose : null;
+      const targetNearest = activeNote ? activeNote.pitch + vocalShift : null;
 
       for (let p = loInt; p <= hiInt; p++) {
         const y = pitchToY(p);

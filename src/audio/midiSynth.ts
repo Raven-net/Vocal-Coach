@@ -29,6 +29,8 @@ export class MidiSynthEngine {
   private mixStates: TrackMixState[] = [];
   private speed = 1.0;
   private transpose = 0;
+  private vocalOctaveShift = 0;
+  private vocalTrackIndex: number | null = null;
   private metronomeEnabled = false;
   private loopRange: { start: number; end: number } | null = null;
 
@@ -249,6 +251,11 @@ export class MidiSynthEngine {
     this.transpose = Math.max(-12, Math.min(12, Math.round(semitones)));
   }
 
+  public setVocalOctaveShift(octaves: number, vocalTrackIndex: number | null = null): void {
+    this.vocalOctaveShift = Math.max(-2, Math.min(2, Math.round(octaves)));
+    this.vocalTrackIndex = vocalTrackIndex;
+  }
+
   public setMetronome(enabled: boolean): void {
     this.metronomeEnabled = enabled;
   }
@@ -390,7 +397,15 @@ export class MidiSynthEngine {
   public previewNote(midiPitch: number, category: InstrumentCategory = 'vocal', useTranspose = true): void {
     const ctx = this.ensureContext();
     if (!this.dryBus) return;
-    const pitch = useTranspose ? midiPitch + this.transpose : midiPitch;
+    const pitch = useTranspose
+      ? Math.max(
+          12,
+          Math.min(
+            115,
+            midiPitch + this.transpose + (category === 'vocal' ? this.vocalOctaveShift * 12 : 0)
+          )
+        )
+      : midiPitch;
     const dur = category === 'bass' ? 1.1 : category === 'guitar-electric' || category === 'guitar-acoustic' ? 0.95 : 0.45;
     this.triggerVoice(ctx, this.dryBus, category, pitch, 102, ctx.currentTime + 0.01, dur);
   }
@@ -457,11 +472,23 @@ export class MidiSynthEngine {
       if (track.isDrum) {
         this.triggerDrum(this.ctx, trackGain, note.pitch, note.velocity, safeStart);
       } else {
+        const applyVocalOctave =
+          this.vocalOctaveShift !== 0 &&
+          (this.vocalTrackIndex !== null
+            ? note.trackIndex === this.vocalTrackIndex
+            : track.category === 'vocal');
+        const shiftedPitch = Math.max(
+          12,
+          Math.min(
+            115,
+            note.pitch + this.transpose + (applyVocalOctave ? this.vocalOctaveShift * 12 : 0)
+          )
+        );
         this.triggerVoice(
           this.ctx,
           trackGain,
           track.category,
-          note.pitch + this.transpose,
+          shiftedPitch,
           note.velocity,
           safeStart,
           durAudio
@@ -561,7 +588,7 @@ export class MidiSynthEngine {
       osc2Gain.gain.value = 0.28;
 
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(Math.min(2800, freq * 3.8), startTime);
+      filter.frequency.setValueAtTime(Math.max(420, Math.min(3800, freq * 3.8)), startTime);
       filter.Q.value = 0.7;
 
       const peak = 0.26 * vel;

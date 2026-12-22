@@ -10,6 +10,7 @@ import {
   Speaker,
   X,
 } from 'lucide-react';
+import { midiToNoteName } from '../audio/midiParser';
 import type { PracticeMode, PracticeSettings, SongSection, TolerancePreset } from '../types/music';
 
 interface SectionAndSettingsSheetProps {
@@ -22,6 +23,8 @@ interface SectionAndSettingsSheetProps {
   currentSectionId: string | null;
   loopSectionId: string | null;
   initialBpm: number;
+  vocalMinPitch?: number;
+  vocalMaxPitch?: number;
   settings: PracticeSettings;
   onJumpToSection: (section: SongSection) => void;
   onToggleLoopSection: (section: SongSection) => void;
@@ -39,6 +42,8 @@ export const SectionAndSettingsSheet: React.FC<SectionAndSettingsSheetProps> = (
   currentSectionId,
   loopSectionId,
   initialBpm,
+  vocalMinPitch,
+  vocalMaxPitch,
   settings,
   onJumpToSection,
   onToggleLoopSection,
@@ -54,6 +59,7 @@ export const SectionAndSettingsSheet: React.FC<SectionAndSettingsSheetProps> = (
   if (!open) return null;
 
   const currentBpm = Math.round(initialBpm * settings.speed);
+  const totalVocalShift = settings.transpose + settings.vocalOctaveShift * 12;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm">
@@ -285,39 +291,86 @@ export const SectionAndSettingsSheet: React.FC<SectionAndSettingsSheetProps> = (
               </div>
             )}
 
-            {/* Transpose */}
-            <div className="p-3.5 rounded-2xl bg-slate-800/55 border border-slate-700/60 flex items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-bold text-white">Tonhöhe (Transponieren)</div>
-                <div className="text-xs text-slate-400">
-                  {settings.transpose === 0
-                    ? 'Original-Tonart (0 Halbtöne)'
-                    : `${settings.transpose > 0 ? '+' : ''}${settings.transpose} Halbtöne`}
+            {/* Transpose & Vocal Octave Shift */}
+            <div className="p-3.5 rounded-2xl bg-slate-800/55 border border-slate-700/60 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-white">Tonhöhe (Transponieren)</div>
+                  <div className="text-xs text-slate-400">
+                    {settings.transpose === 0
+                      ? 'Original-Tonart (ganzer Song, 0 Halbtöne)'
+                      : `${settings.transpose > 0 ? '+' : ''}${settings.transpose} Halbtöne (ganzer Song)`}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ transpose: Math.max(-6, settings.transpose - 1) })}
+                    className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold hover:bg-slate-700"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ transpose: 0 })}
+                    className="px-2.5 h-9 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-slate-300 hover:text-white"
+                  >
+                    {settings.transpose > 0 ? `+${settings.transpose}` : settings.transpose}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ transpose: Math.min(6, settings.transpose + 1) })}
+                    className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold hover:bg-slate-700"
+                  >
+                    +
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ transpose: Math.max(-6, settings.transpose - 1) })}
-                  className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold hover:bg-slate-700"
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ transpose: 0 })}
-                  className="px-2.5 h-9 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-slate-300 hover:text-white"
-                >
-                  {settings.transpose > 0 ? `+${settings.transpose}` : settings.transpose}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ transpose: Math.min(6, settings.transpose + 1) })}
-                  className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold hover:bg-slate-700"
-                >
-                  +
-                </button>
-              </div>
+
+              {practiceMode === 'vocal' && (
+                <div className="border-t border-slate-700/60 pt-3">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="text-sm font-bold text-white">Gesangs-Oktave</div>
+                    {vocalMinPitch !== undefined && vocalMaxPitch !== undefined && (
+                      <span className="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-slate-700/80 text-[11px] font-mono font-semibold text-emerald-300 shrink-0">
+                        {midiToNoteName(vocalMinPitch + totalVocalShift)} –{' '}
+                        {midiToNoteName(vocalMaxPitch + totalVocalShift)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-slate-400 mb-2.5">
+                    {settings.vocalOctaveShift === 0
+                      ? 'Original-Oktave'
+                      : `${settings.vocalOctaveShift > 0 ? '+' : ''}${settings.vocalOctaveShift} ${Math.abs(settings.vocalOctaveShift) === 1 ? 'Oktave' : 'Oktaven'} (${settings.vocalOctaveShift > 0 ? '+' : ''}${settings.vocalOctaveShift * 12} Halbtöne)`}
+                    {' • Band bleibt im normalen Klangbereich'}
+                    {settings.transpose !== 0 && settings.vocalOctaveShift !== 0 && (
+                      <span className="text-sky-300">
+                        {` • Gesamt: ${totalVocalShift > 0 ? '+' : ''}${totalVocalShift} HT`}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {([-2, -1, 0, 1, 2] as const).map((oct) => {
+                      const active = settings.vocalOctaveShift === oct;
+                      const label = oct === 0 ? '0' : `${oct > 0 ? '+' : ''}${oct} Okt`;
+                      return (
+                        <button
+                          key={oct}
+                          type="button"
+                          onClick={() => onUpdateSettings({ vocalOctaveShift: oct })}
+                          className={`py-2 px-1 rounded-xl border text-xs font-bold transition ${
+                            active
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow'
+                              : 'bg-slate-900/70 text-slate-300 border-slate-700 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Toggles */}

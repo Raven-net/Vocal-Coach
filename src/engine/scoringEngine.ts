@@ -125,6 +125,7 @@ export class VocalScoringEngine {
     clarity: number;
     rms: number;
     transpose: number;
+    octaveShift?: number;
     tolerance: TolerancePreset;
     octaveAgnostic: boolean;
   }): { sample: PitchSample; activeNote: MidiNote | null; justPassedNote: MidiNote | null } {
@@ -136,6 +137,7 @@ export class VocalScoringEngine {
       clarity,
       rms,
       transpose,
+      octaveShift = 0,
       tolerance,
       octaveAgnostic,
     } = params;
@@ -145,7 +147,12 @@ export class VocalScoringEngine {
     let centsOff = 0;
 
     if (activeNote) {
-      const res = evaluatePitchStatus(sungMidi, activeNote.pitch + transpose, tolerance, octaveAgnostic);
+      const res = evaluatePitchStatus(
+        sungMidi,
+        activeNote.pitch + transpose + octaveShift * 12,
+        tolerance,
+        octaveAgnostic
+      );
       status = res.status;
       centsOff = res.centsOff;
     } else if (sungMidi !== null) {

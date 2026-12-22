@@ -159,8 +159,8 @@ export function detectPitchYIN(
   scratchCmndf?: Float32Array
 ): PitchDetectionResult {
   const bassMode = options.bassMode ?? false;
-  const minFreq = options.minFrequency ?? (bassMode ? 34 : 82);
-  const maxFreq = options.maxFrequency ?? (bassMode ? 420 : 1150);
+  const minFreq = options.minFrequency ?? (bassMode ? 34 : 60);
+  const maxFreq = options.maxFrequency ?? (bassMode ? 420 : 1450);
   const threshold = options.yinThreshold ?? (bassMode ? 0.16 : 0.15);
   const minRms = options.minRms ?? 0.012;
   const minClarity = options.minClarity ?? (bassMode ? 0.74 : 0.78);
@@ -648,7 +648,7 @@ export class MicrophonePitchEngine {
       // Analysis DSP branch (never routed to speakers)
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = mode === 'bass' ? 28 : mode === 'guitar' ? 62 : 75;
+      hp.frequency.value = mode === 'bass' ? 28 : mode === 'guitar' ? 62 : 55;
 
       this.source.connect(hp);
       if (mode === 'bass') {
@@ -795,8 +795,8 @@ export class MicrophonePitchEngine {
               minClarity: 0.76,
             }
           : {
-              minFrequency: 82,
-              maxFrequency: 1150,
+              minFrequency: 60,
+              maxFrequency: 1450,
               minRms: this.minRms,
               yinThreshold: 0.15,
               minClarity: 0.78,

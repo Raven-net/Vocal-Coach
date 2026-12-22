@@ -64,6 +64,7 @@ const AUDIO_PREFS_KEY = 'bandcoach-audio-prefs-v1';
 const DEFAULT_SETTINGS: PracticeSettings = {
   speed: 1.0,
   transpose: 0,
+  vocalOctaveShift: 0,
   tolerance: 'normal',
   octaveAgnostic: false,
   showLyrics: true,
@@ -314,6 +315,10 @@ export default function App() {
       synthRef.current?.loadSong(parsed, defaultMix);
       synthRef.current?.setSpeed(settingsRef.current.speed);
       synthRef.current?.setTranspose(settingsRef.current.transpose);
+      synthRef.current?.setVocalOctaveShift(
+        practiceModeRef.current === 'vocal' ? settingsRef.current.vocalOctaveShift : 0,
+        practiceModeRef.current === 'vocal' ? tIdx : null
+      );
       synthRef.current?.setMetronome(settingsRef.current.metronome);
       void synthRef.current?.setOutputDevice(settingsRef.current.outputDeviceId);
 
@@ -396,16 +401,23 @@ export default function App() {
   useEffect(() => {
     synthRef.current?.setSpeed(settings.speed);
     synthRef.current?.setTranspose(settings.transpose);
+    synthRef.current?.setVocalOctaveShift(
+      practiceMode === 'vocal' ? settings.vocalOctaveShift : 0,
+      practiceMode === 'vocal' ? activeTrackIndex : null
+    );
     synthRef.current?.setMetronome(settings.metronome);
     micRef.current?.setSensitivity(settings.micSensitivity);
     micRef.current?.setDirectMonitoring(settings.directMonitoring, settings.monitorVolume);
   }, [
     settings.speed,
     settings.transpose,
+    settings.vocalOctaveShift,
     settings.metronome,
     settings.micSensitivity,
     settings.directMonitoring,
     settings.monitorVolume,
+    practiceMode,
+    activeTrackIndex,
   ]);
 
   // Sync audio output sink (e.g., iRig HD2 3.5mm jack vs Laptop speakers)
@@ -591,6 +603,7 @@ export default function App() {
           clarity: pitchRes.clarity,
           rms: pitchRes.rms,
           transpose: settingsRef.current.transpose,
+          octaveShift: settingsRef.current.vocalOctaveShift,
           tolerance: settingsRef.current.tolerance,
           octaveAgnostic: settingsRef.current.octaveAgnostic,
         });
@@ -1280,7 +1293,10 @@ export default function App() {
         )}
 
         {/* Subtle transpose / speed / monitor floating pills when non-default */}
-        {(settings.speed !== 1.0 || settings.transpose !== 0 || (practiceMode !== 'vocal' && settings.directMonitoring)) && (
+        {(settings.speed !== 1.0 ||
+          settings.transpose !== 0 ||
+          (practiceMode === 'vocal' && settings.vocalOctaveShift !== 0) ||
+          (practiceMode !== 'vocal' && settings.directMonitoring)) && (
           <button
             type="button"
             onClick={() => setSheetTab('settings')}
@@ -1290,6 +1306,14 @@ export default function App() {
             {settings.transpose !== 0 && (
               <span>
                 Tonart {settings.transpose > 0 ? `+${settings.transpose}` : settings.transpose}
+              </span>
+            )}
+            {practiceMode === 'vocal' && settings.vocalOctaveShift !== 0 && (
+              <span className="text-emerald-300">
+                Oktave{' '}
+                {settings.vocalOctaveShift > 0
+                  ? `+${settings.vocalOctaveShift}`
+                  : settings.vocalOctaveShift}
               </span>
             )}
             {practiceMode !== 'vocal' && settings.directMonitoring && (
@@ -1484,6 +1508,8 @@ export default function App() {
             currentSectionId={currentSection?.id ?? null}
             loopSectionId={loopSectionId}
             initialBpm={song.initialBpm}
+            vocalMinPitch={song.vocalMinPitch}
+            vocalMaxPitch={song.vocalMaxPitch}
             settings={settings}
             onJumpToSection={handleJumpToSection}
             onToggleLoopSection={handleToggleLoopSection}

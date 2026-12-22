@@ -209,6 +209,7 @@ export type TolerancePreset = 'easy' | 'normal' | 'pro';
 export interface PracticeSettings {
   speed: number; // 0.5 to 1.15
   transpose: number; // -6 to +6 semitones
+  vocalOctaveShift: number; // -2 to +2 octaves for vocal target, PitchHighway & vocal guide
   tolerance: TolerancePreset;
   octaveAgnostic: boolean;
   showLyrics: boolean;
