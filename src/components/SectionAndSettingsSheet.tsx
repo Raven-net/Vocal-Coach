@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  Cable,
+  ChevronRight,
   Gauge,
   Headphones,
   ListMusic,
@@ -8,12 +10,14 @@ import {
   Speaker,
   X,
 } from 'lucide-react';
-import type { PracticeSettings, SongSection, TolerancePreset } from '../types/music';
+import type { PracticeMode, PracticeSettings, SongSection, TolerancePreset } from '../types/music';
 
 interface SectionAndSettingsSheetProps {
   open: boolean;
   initialTab: 'sections' | 'settings';
   onClose: () => void;
+  practiceMode?: PracticeMode;
+  activeDeviceLabel?: string;
   sections: SongSection[];
   currentSectionId: string | null;
   loopSectionId: string | null;
@@ -22,12 +26,15 @@ interface SectionAndSettingsSheetProps {
   onJumpToSection: (section: SongSection) => void;
   onToggleLoopSection: (section: SongSection) => void;
   onUpdateSettings: (patch: Partial<PracticeSettings>) => void;
+  onOpenAudioSetup?: () => void;
 }
 
 export const SectionAndSettingsSheet: React.FC<SectionAndSettingsSheetProps> = ({
   open,
   initialTab,
   onClose,
+  practiceMode = 'vocal',
+  activeDeviceLabel,
   sections,
   currentSectionId,
   loopSectionId,
@@ -36,6 +43,7 @@ export const SectionAndSettingsSheet: React.FC<SectionAndSettingsSheetProps> = (
   onJumpToSection,
   onToggleLoopSection,
   onUpdateSettings,
+  onOpenAudioSetup,
 }) => {
   const [tab, setTab] = useState<'sections' | 'settings'>(initialTab);
 
@@ -217,39 +225,65 @@ export const SectionAndSettingsSheet: React.FC<SectionAndSettingsSheetProps> = (
               </div>
             </div>
 
-            {/* Speaker vs Headphones mode */}
-            <div className="p-3.5 rounded-2xl bg-slate-800/55 border border-slate-700/60">
-              <div className="text-sm font-bold text-white mb-1">Wiedergabe-Modus</div>
-              <p className="text-xs text-slate-400 mb-2.5">
-                Ohne Kopfhörer filtert der Echo-Schutz die Handy-Musik aus dem Mikrofon. Mit Kopfhörern ist der Studio-Modus noch genauer!
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ echoCancellation: true })}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-xs font-bold transition ${
-                    settings.echoCancellation
-                      ? 'bg-sky-500/20 border-sky-400 text-sky-300'
-                      : 'bg-slate-900/70 border-slate-700 text-slate-300'
-                  }`}
-                >
-                  <Speaker className="w-4 h-4" />
-                  Lautsprecher
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ echoCancellation: false })}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-xs font-bold transition ${
-                    !settings.echoCancellation
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                      : 'bg-slate-900/70 border-slate-700 text-slate-300'
-                  }`}
-                >
-                  <Headphones className="w-4 h-4" />
-                  Kopfhörer (Studio)
-                </button>
+            {/* Speaker vs Headphones mode (Vocal) OR iRig HD2 / Audio Setup Shortcut */}
+            {onOpenAudioSetup && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAudioSetup();
+                }}
+                className="w-full p-3.5 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/18 border border-emerald-500/35 flex items-center justify-between gap-3 text-left transition"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-emerald-300 flex items-center gap-2">
+                    <Cable className="w-4 h-4 shrink-0" />
+                    iRig HD2, Audio-Ausgang &amp; Stimmgerät
+                  </div>
+                  <div className="text-xs text-slate-300 truncate mt-0.5">
+                    {activeDeviceLabel
+                      ? `Aktiver Eingang: ${activeDeviceLabel}`
+                      : 'Eingang (iRig HD2), Ausgang (3,5 mm / Lautsprecher) & Tuner konfigurieren'}
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-emerald-400 shrink-0" />
+              </button>
+            )}
+
+            {practiceMode === 'vocal' && (
+              <div className="p-3.5 rounded-2xl bg-slate-800/55 border border-slate-700/60">
+                <div className="text-sm font-bold text-white mb-1">Wiedergabe-Modus (Gesang)</div>
+                <p className="text-xs text-slate-400 mb-2.5">
+                  Ohne Kopfhörer filtert der Echo-Schutz die Handy-Musik aus dem Mikrofon. Mit Kopfhörern ist der Studio-Modus noch genauer!
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ echoCancellation: true })}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-xs font-bold transition ${
+                      settings.echoCancellation
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                        : 'bg-slate-900/70 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    <Speaker className="w-4 h-4" />
+                    Lautsprecher
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ echoCancellation: false })}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-xs font-bold transition ${
+                      !settings.echoCancellation
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                        : 'bg-slate-900/70 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    <Headphones className="w-4 h-4" />
+                    Kopfhörer (Studio)
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Transpose */}
             <div className="p-3.5 rounded-2xl bg-slate-800/55 border border-slate-700/60 flex items-center justify-between gap-3">
@@ -302,9 +336,21 @@ export const SectionAndSettingsSheet: React.FC<SectionAndSettingsSheetProps> = (
                   },
                   {
                     key: 'showNoteNames',
-                    label: 'Notennamen auf Balken',
-                    sub: 'Zeigt C4, G4, A4 direkt in den Noten',
+                    label: practiceMode === 'vocal' ? 'Notennamen auf Balken' : 'Notennamen an Bünden',
+                    sub:
+                      practiceMode === 'vocal'
+                        ? 'Zeigt C4, G4, A4 direkt in den Noten'
+                        : 'Zeigt zusätzlich den Tonnamen (z. B. G, C, F) unter der Bundzahl',
                   },
+                  ...(practiceMode !== 'vocal'
+                    ? ([
+                        {
+                          key: 'flipStrings',
+                          label: 'Saiten spiegeln (tiefe E-Saite oben)',
+                          sub: 'Standard ist wie bei TAB / Yousician (hohe Saite oben)',
+                        },
+                      ] as const)
+                    : []),
                   {
                     key: 'octaveAgnostic',
                     label: 'Oktave egal',

@@ -1,7 +1,7 @@
 {
-  "name": "VocalCoach — Sing- & Pitch-Trainer",
-  "short_name": "VocalCoach",
-  "description": "Übe deinen Gesang mit MIDI-Begleitung, Live-Pitch-Erkennung und Liedtext.",
+  "name": "BandCoach — Gesang, Gitarre & Bass Trainer",
+  "short_name": "BandCoach",
+  "description": "Übe Gesang, E-Gitarre und E-Bass mit MIDI-Begleitung, Yousician-Saitenansicht, iRig-HD2-Unterstützung und Liedtext.",
   "start_url": "./",
   "display": "standalone",
   "orientation": "any",

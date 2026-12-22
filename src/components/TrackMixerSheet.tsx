@@ -11,11 +11,12 @@ import {
   X,
   CheckCircle2,
 } from 'lucide-react';
-import type { InstrumentCategory, MidiTrack, TrackMixState } from '../types/music';
+import type { InstrumentCategory, MidiTrack, PracticeMode, TrackMixState } from '../types/music';
 
 interface TrackMixerSheetProps {
   open: boolean;
   onClose: () => void;
+  practiceMode?: PracticeMode;
   tracks: MidiTrack[];
   mixStates: TrackMixState[];
   vocalTrackIndex: number;
@@ -48,6 +49,7 @@ function TrackIcon({ category }: { category: InstrumentCategory }) {
 export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
   open,
   onClose,
+  practiceMode = 'vocal',
   tracks,
   mixStates,
   vocalTrackIndex,
@@ -61,6 +63,14 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
   if (!open) return null;
 
   const anySolo = mixStates.some((m) => m.solo);
+  const activeRoleBadge =
+    practiceMode === 'guitar'
+      ? 'Gitarren-Spur'
+      : practiceMode === 'bass'
+        ? 'Bass-Spur'
+        : 'Sing-Spur';
+  const activeRoleShort =
+    practiceMode === 'guitar' ? 'Gitarre' : practiceMode === 'bass' ? 'E-Bass' : 'Gesang';
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm animate-fade-in">
@@ -74,7 +84,7 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
               Band-Mixer &amp; Spuren
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Schalte einzelne Instrumente und die Gesangslinie frei zu oder ab
+              Schalte einzelne Band-Instrumente oder deine Übe-Spur frei zu oder ab
             </p>
           </div>
           <button
@@ -95,14 +105,16 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
               onClick={() => onApplyPreset('all')}
               className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 border border-slate-700/70 transition active:scale-95"
             >
-              🎵 Alle + Gesang
+              🎵 Alle Spuren
             </button>
             <button
               type="button"
               onClick={() => onApplyPreset('karaoke')}
               className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/35 transition active:scale-95"
             >
-              🌟 Karaoke (Band)
+              {practiceMode === 'vocal'
+                ? '🌟 Karaoke (Band)'
+                : `🎸 Ohne ${activeRoleShort}`}
             </button>
             <button
               type="button"
@@ -116,7 +128,7 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
               onClick={() => onApplyPreset('vocal-only')}
               className="px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 text-xs font-semibold text-violet-300 border border-violet-500/35 transition active:scale-95"
             >
-              🎤 Nur Melodie
+              {practiceMode === 'vocal' ? '🎤 Nur Melodie' : `🎯 Nur ${activeRoleShort}`}
             </button>
           </div>
         </div>
@@ -163,7 +175,7 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
                       {isVocalTarget && (
                         <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">
                           <CheckCircle2 className="w-3 h-3" />
-                          Sing-Spur
+                          {activeRoleBadge}
                         </span>
                       )}
                       {/* Live activity pulse dot */}
@@ -210,9 +222,9 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
                         type="button"
                         onClick={() => onSelectVocalTrack(idx)}
                         className="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-800/90 text-slate-400 border border-slate-700/70 hover:text-emerald-300 hover:border-emerald-500/40 transition"
-                        title="Diese Spur als Sing-Melodie zum Nachsingen wählen"
+                        title="Diese Spur als aktive Übe-Spur auswählen"
                       >
-                        Als Gesang
+                        {practiceMode === 'vocal' ? 'Als Gesang' : 'Üben'}
                       </button>
                     )}
                   </div>
@@ -224,7 +236,11 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
 
         {/* Footer tip */}
         <div className="px-5 py-3 bg-slate-900/80 border-t border-slate-800 text-xs text-slate-400 flex items-center justify-between">
-          <span>Tipp: „Gesang (Melodie)“ ausschalten, sobald die Melodie sitzt!</span>
+          <span>
+            {practiceMode === 'vocal'
+              ? 'Tipp: „Gesang (Melodie)“ ausschalten, sobald die Melodie sitzt!'
+              : `Tipp: Schalte die MIDI-${activeRoleShort}-Spur stumm, um live über die Band zu spielen!`}
+          </span>
           <button
             type="button"
             onClick={onClose}

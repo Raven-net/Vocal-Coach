@@ -1,10 +1,11 @@
 import React from 'react';
 import { Award, RotateCcw, Sparkles, Star, X } from 'lucide-react';
-import type { ScoreSummary } from '../types/music';
+import type { PracticeMode, ScoreSummary } from '../types/music';
 
 interface ScoreModalProps {
   open: boolean;
   songTitle: string;
+  practiceMode?: PracticeMode;
   summary: ScoreSummary;
   onReplay: () => void;
   onClose: () => void;
@@ -13,20 +14,28 @@ interface ScoreModalProps {
 export const ScoreModal: React.FC<ScoreModalProps> = ({
   open,
   songTitle,
+  practiceMode = 'vocal',
   summary,
   onReplay,
   onClose,
 }) => {
   if (!open) return null;
 
+  const isInstrument = practiceMode !== 'vocal';
   const message =
     summary.stars === 3
-      ? 'Mega gesungen! Du triffst die Töne wie ein Profi!'
+      ? isInstrument
+        ? 'Mega gespielt! Du triffst die Bünde & das Timing wie ein Profi!'
+        : 'Mega gesungen! Du triffst die Töne wie ein Profi!'
       : summary.stars === 2
-        ? 'Richtig stark! Noch ein paar Runden und es sitzen alle Töne!'
+        ? isInstrument
+          ? 'Richtig stark! Noch ein paar Durchgänge und jeder Bund sitzt perfekt!'
+          : 'Richtig stark! Noch ein paar Runden und es sitzen alle Töne!'
         : summary.stars === 1
           ? 'Super Start! Probier mal 80% Tempo oder übe einzelne Abschnitte im Loop.'
-          : 'Tipp: Schalte das Mikrofon ein und singe mit — grüne Balken zeigen perfekte Töne!';
+          : isInstrument
+            ? 'Tipp: Schließe dein iRig HD2 an und aktiviere den Eingang — grüne Bünde zeigen Treffer!'
+            : 'Tipp: Schalte das Mikrofon ein und singe mit — grüne Balken zeigen perfekte Töne!';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
@@ -79,7 +88,9 @@ export const ScoreModal: React.FC<ScoreModalProps> = ({
               {summary.notesPassed}
               <span className="text-sm text-slate-500 font-semibold">/{summary.notesAttempted}</span>
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">Töne getroffen</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              {isInstrument ? 'Noten getroffen' : 'Töne getroffen'}
+            </div>
           </div>
           <div className="p-3 rounded-2xl bg-slate-900/75 border border-slate-800">
             <div className="text-2xl font-extrabold text-amber-400 flex items-center justify-center gap-1">

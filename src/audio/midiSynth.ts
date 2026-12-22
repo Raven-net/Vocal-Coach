@@ -45,6 +45,7 @@ export class MidiSynthEngine {
   private scheduledUntilSongTime = 0;
   private lastScheduledMetroBeat = -1;
   private callbacks: SynthCallbacks = {};
+  private preferredOutputDeviceId = 'default';
 
   // Flattened sorted notes for fast lookahead indexing
   private sortedNotes: MidiNote[] = [];
@@ -89,11 +90,33 @@ export class MidiSynthEngine {
       this.masterGain.connect(this.ctx.destination);
 
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+
+      if (this.preferredOutputDeviceId && this.preferredOutputDeviceId !== 'default') {
+        void this.applySinkId(this.preferredOutputDeviceId);
+      }
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  public async setOutputDevice(deviceId: string): Promise<boolean> {
+    this.preferredOutputDeviceId = deviceId || 'default';
+    if (!this.ctx) return true;
+    return this.applySinkId(this.preferredOutputDeviceId);
+  }
+
+  private async applySinkId(deviceId: string): Promise<boolean> {
+    if (!this.ctx) return false;
+    const sinkCtx = this.ctx as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+    if (typeof sinkCtx.setSinkId !== 'function') return false;
+    try {
+      await sinkCtx.setSinkId(deviceId === 'default' ? '' : deviceId);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -364,10 +387,12 @@ export class MidiSynthEngine {
     }
   }
 
-  public previewNote(midiPitch: number): void {
+  public previewNote(midiPitch: number, category: InstrumentCategory = 'vocal', useTranspose = true): void {
     const ctx = this.ensureContext();
     if (!this.dryBus) return;
-    this.triggerVoice(ctx, this.dryBus, 'vocal', midiPitch + this.transpose, 95, ctx.currentTime + 0.01, 0.45);
+    const pitch = useTranspose ? midiPitch + this.transpose : midiPitch;
+    const dur = category === 'bass' ? 1.1 : category === 'guitar-electric' || category === 'guitar-acoustic' ? 0.95 : 0.45;
+    this.triggerVoice(ctx, this.dryBus, category, pitch, 102, ctx.currentTime + 0.01, dur);
   }
 
   private findCursorForTime(songTime: number): number {

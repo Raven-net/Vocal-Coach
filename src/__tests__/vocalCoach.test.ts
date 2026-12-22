@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { midiToFrequency, parseMidiBuffer } from '../audio/midiParser';
-import { detectPitchYIN } from '../audio/pitchDetector';
+import { detectChordMatch, detectPitchYIN } from '../audio/pitchDetector';
 import { parseLrcLyrics } from '../data/songStorage';
 import { enrichUnderneathTheTree } from '../data/underneathTheTree';
 import { VocalScoringEngine } from '../engine/scoringEngine';
+import { mapNotesToTab } from '../engine/tabMapper';
+import { TabScoringEngine } from '../engine/tabScoringEngine';
 
 function synthVocalWave(freq: number, sampleRate = 48000, length = 2048, noiseAmp = 0.005): Float32Array {
   const buf = new Float32Array(length);
@@ -170,5 +172,214 @@ describe('VocalScoringEngine', () => {
     expect(lines[0].text).toBe('You are here');
     expect(lines[0].startTime).toBeCloseTo(5.5, 2);
     expect(lines[1].startTime).toBeCloseTo(8.25, 2);
+  });
+});
+
+function synthBassWave(
+  freq: number,
+  sampleRate = 48000,
+  length = 4096,
+  fundamentalGain = 0.55,
+  h2Gain = 0.45
+): Float32Array {
+  const buf = new Float32Array(length);
+  for (let i = 0; i < length; i++) {
+    const t = i / sampleRate;
+    const f1 = fundamentalGain * Math.sin(2 * Math.PI * freq * t);
+    const f2 = h2Gain * Math.sin(2 * Math.PI * freq * 2 * t + 0.35);
+    const f3 = 0.18 * Math.sin(2 * Math.PI * freq * 3 * t + 0.8);
+    buf[i] = (f1 + f2 + f3) * 0.4;
+  }
+  return buf;
+}
+
+function synthGuitarChord(midis: number[], sampleRate = 48000, length = 4096): Float32Array {
+  const buf = new Float32Array(length);
+  for (const m of midis) {
+    const freq = midiToFrequency(m);
+    for (let i = 0; i < length; i++) {
+      const t = i / sampleRate;
+      buf[i] +=
+        (0.55 * Math.sin(2 * Math.PI * freq * t) +
+          0.32 * Math.sin(2 * Math.PI * freq * 2 * t + 0.2) +
+          0.13 * Math.sin(2 * Math.PI * freq * 3 * t + 0.9)) /
+        midis.length;
+    }
+  }
+  for (let i = 0; i < length; i++) buf[i] *= 0.45;
+  return buf;
+}
+
+describe('Guitar & Bass Tablature Mapper', () => {
+  it('maps Underneath the Tree Guitar 1, Guitar 2 Triads (D-G-B), and E-Bass accurately', () => {
+    const midiPath = path.resolve(__dirname, '../../public/songs/Underneath_the_Tree_C_Dur_Band.mid');
+    const raw = fs.readFileSync(midiPath);
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    const parsed = parseMidiBuffer(ab, {
+      id: 'underneath-the-tree-c-dur',
+      title: 'Underneath the Tree',
+      isBuiltIn: true,
+    });
+    enrichUnderneathTheTree(parsed);
+
+    expect(parsed.defaultGuitarTrackIndex).toBe(3);
+    expect(parsed.defaultBassTrackIndex).toBe(5);
+
+    // Gitarre 1 (Leicht): strings 1..3, frets 0..3
+    const g1 = mapNotesToTab(parsed.tracks[3].notes, 'guitar', 0, parsed.chords);
+    expect(g1.strings.length).toBe(6);
+    expect(g1.tabNotes.length).toBeGreaterThan(400);
+    expect(g1.tabNotes.every((n) => n.stringNumber >= 1 && n.stringNumber <= 3)).toBe(true);
+    expect(g1.tabNotes.every((n) => n.fret >= 0 && n.fret <= 3)).toBe(true);
+
+    // Gitarre 2 (Triads D-G-B): 3-note chords on strings 2, 3, 4, frets 1..7
+    const g2 = mapNotesToTab(parsed.tracks[4].notes, 'guitar', 0, parsed.chords);
+    expect(g2.groups.length).toBe(503);
+    expect(g2.groups.every((g) => g.notes.length === 3)).toBe(true);
+    expect(g2.tabNotes.every((n) => n.stringNumber >= 2 && n.stringNumber <= 4)).toBe(true);
+    expect(g2.tabNotes.every((n) => n.fret >= 1 && n.fret <= 7)).toBe(true);
+    expect(g2.groups[0].chordSymbol).toBeDefined();
+
+    // E-Bass: 4 strings, strings 2..4, frets 0..4
+    const bass = mapNotesToTab(parsed.tracks[5].notes, 'bass', 0, parsed.chords);
+    expect(bass.strings.length).toBe(4);
+    expect(bass.tabNotes.length).toBeGreaterThan(500);
+    expect(bass.tabNotes.every((n) => n.stringNumber >= 2 && n.stringNumber <= 4)).toBe(true);
+    expect(bass.tabNotes.every((n) => n.fret >= 0 && n.fret <= 4)).toBe(true);
+  });
+
+  it('computes ergonomic Viterbi guitar & bass tabs for transposed / arbitrary MIDI notes', () => {
+    const customNotes = [
+      { id: 1, trackIndex: 0, channel: 0, pitch: 40, velocity: 100, startTick: 0, endTick: 480, startTime: 0, endTime: 0.5, duration: 0.5 },
+      { id: 2, trackIndex: 0, channel: 0, pitch: 45, velocity: 100, startTick: 480, endTick: 960, startTime: 0.5, endTime: 1.0, duration: 0.5 },
+      { id: 3, trackIndex: 0, channel: 0, pitch: 48, velocity: 100, startTick: 960, endTick: 1440, startTime: 1.0, endTime: 1.5, duration: 0.5 },
+      // C major chord (C3, E3, G3)
+      { id: 4, trackIndex: 0, channel: 0, pitch: 48, velocity: 100, startTick: 1440, endTick: 1920, startTime: 1.5, endTime: 2.0, duration: 0.5 },
+      { id: 5, trackIndex: 0, channel: 0, pitch: 52, velocity: 100, startTick: 1440, endTick: 1920, startTime: 1.5, endTime: 2.0, duration: 0.5 },
+      { id: 6, trackIndex: 0, channel: 0, pitch: 55, velocity: 100, startTick: 1440, endTick: 1920, startTime: 1.5, endTime: 2.0, duration: 0.5 },
+    ];
+
+    const mapped = mapNotesToTab(customNotes, 'guitar', 0);
+    expect(mapped.groups.length).toBe(4);
+    expect(mapped.groups[0].notes[0]).toMatchObject({ stringNumber: 6, fret: 0 }); // open low E
+    expect(mapped.groups[1].notes[0]).toMatchObject({ stringNumber: 5, fret: 0 }); // open A
+    // Chord must use 3 distinct strings and infer chord label "C"
+    const chord = mapped.groups[3];
+    expect(chord.notes.length).toBe(3);
+    expect(new Set(chord.notes.map((n) => n.stringNumber)).size).toBe(3);
+    expect(chord.chordSymbol).toBe('C');
+  });
+});
+
+describe('E-Bass Low-Frequency YIN & Guitar Polyphonic Chord Detection', () => {
+  it('detects E-Bass fundamentals from low E1 (41.2Hz) to G2 at 48kHz and 96kHz (iRig HD2)', () => {
+    const bassMidis = [28, 29, 31, 33, 36, 38, 40, 43]; // E1, F1, G1, A1, C2, D2, E2, G2
+    for (const sr of [48000, 96000]) {
+      const len = sr === 96000 ? 8192 : 4096;
+      for (const m of bassMidis) {
+        const buf = synthBassWave(midiToFrequency(m), sr, len);
+        const res = detectPitchYIN(buf, sr, { bassMode: true });
+        expect(res.midi).not.toBeNull();
+        expect(Math.abs((res.midi! - m) * 100)).toBeLessThan(6);
+      }
+    }
+  });
+
+  it('locks onto low Bass E1 even with weak fundamental while never falsely halving real E2', () => {
+    // Weak-fundamental E1 (41.2Hz): 2nd harmonic stronger than fundamental
+    const weakE1 = synthBassWave(midiToFrequency(28), 48000, 4096, 0.28, 0.72);
+    const resE1 = detectPitchYIN(weakE1, 48000, { bassMode: true });
+    expect(resE1.midi).not.toBeNull();
+    expect(Math.round(resE1.midi!)).toBe(28);
+
+    // Genuine E2 (82.4Hz): zero energy at 41.2Hz — must stay at E2 (40)!
+    const realE2 = synthBassWave(midiToFrequency(40), 48000, 4096, 0.65, 0.35);
+    const resE2 = detectPitchYIN(realE2, 48000, { bassMode: true });
+    expect(resE2.midi).not.toBeNull();
+    expect(Math.round(resE2.midi!)).toBe(40);
+  });
+
+  it('recognizes matching Guitar D-G-B triad chords and rejects wrong chords', () => {
+    const fm = [53, 56, 60]; // F3, Ab3, C4
+    const gMaj = [55, 59, 62]; // G3, B3, D4
+    const cMaj = [55, 60, 64]; // G3, C4, E4
+
+    const fmAudio = synthGuitarChord(fm, 48000, 4096);
+    const hitFm = detectChordMatch(fmAudio, 48000, fm, { tolerance: 'normal' });
+    expect(hitFm.status).toBe('hit');
+    expect(hitFm.matched).toBe(true);
+
+    const gAudio = synthGuitarChord(gMaj, 48000, 4096);
+    const hitG = detectChordMatch(gAudio, 48000, gMaj, { tolerance: 'normal' });
+    expect(hitG.status).toBe('hit');
+    expect(hitG.matched).toBe(true);
+
+    // Wrong chord (playing C major or G major when Fm is targeted)
+    const wrongC = detectChordMatch(synthGuitarChord(cMaj, 48000, 4096), 48000, fm, {
+      tolerance: 'normal',
+    });
+    expect(wrongC.matched).toBe(false);
+    expect(wrongC.status).not.toBe('hit');
+
+    const wrongG = detectChordMatch(gAudio, 48000, fm, { tolerance: 'normal' });
+    expect(wrongG.status).toBe('miss');
+    expect(wrongG.matched).toBe(false);
+  });
+});
+
+describe('TabScoringEngine', () => {
+  it('scores plucked Bass notes and strummed Guitar triads cleanly', () => {
+    const notes = [
+      // Single note G3 at t=1.0..1.8
+      { id: 10, trackIndex: 0, channel: 0, pitch: 55, velocity: 100, startTick: 0, endTick: 480, startTime: 1.0, endTime: 1.8, duration: 0.8 },
+      // Fm triad at t=2.0..2.8
+      { id: 11, trackIndex: 0, channel: 0, pitch: 53, velocity: 100, startTick: 480, endTick: 960, startTime: 2.0, endTime: 2.8, duration: 0.8 },
+      { id: 12, trackIndex: 0, channel: 0, pitch: 56, velocity: 100, startTick: 480, endTick: 960, startTime: 2.0, endTime: 2.8, duration: 0.8 },
+      { id: 13, trackIndex: 0, channel: 0, pitch: 60, velocity: 100, startTick: 480, endTick: 960, startTime: 2.0, endTime: 2.8, duration: 0.8 },
+    ];
+    const mapped = mapNotesToTab(notes, 'guitar', 0);
+    const engine = new TabScoringEngine();
+    engine.setGroups(mapped.groups);
+
+    // Pluck G3 cleanly for 0.2s then let it naturally decay (unvoiced) — must still pass!
+    for (let t = 1.0; t <= 1.9; t += 0.04) {
+      const ringing = t <= 1.25;
+      engine.recordFrame({
+        songTime: t,
+        isPlaying: true,
+        playedMidi: ringing ? 55.04 : null,
+        frequency: ringing ? midiToFrequency(55.04) : null,
+        clarity: ringing ? 0.95 : 0,
+        rms: ringing ? 0.12 : 0.001,
+        tolerance: 'normal',
+        octaveAgnostic: false,
+      });
+    }
+
+    // Strum Fm triad cleanly
+    const fmBuf = synthGuitarChord([53, 56, 60], 48000, 4096);
+    for (let t = 2.0; t <= 2.95; t += 0.04) {
+      const ringing = t <= 2.4;
+      engine.recordFrame({
+        songTime: t,
+        isPlaying: true,
+        playedMidi: null,
+        frequency: null,
+        clarity: 0,
+        rms: ringing ? 0.14 : 0.001,
+        timeDomainBuffer: ringing ? fmBuf : new Float32Array(4096),
+        sampleRate: 48000,
+        minRms: 0.01,
+        tolerance: 'normal',
+        octaveAgnostic: false,
+      });
+    }
+
+    const summary = engine.getSummary();
+    expect(summary.notesAttempted).toBe(2);
+    expect(summary.notesPassed).toBe(2);
+    expect(summary.bestStreak).toBe(2);
+    expect(summary.accuracyPercent).toBe(100);
+    expect(summary.stars).toBe(3);
   });
 });

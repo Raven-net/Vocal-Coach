@@ -202,6 +202,52 @@ function detectVocalTrackIndex(tracks: MidiTrack[]): number {
   return bestIdx;
 }
 
+function detectGuitarTrackIndex(tracks: MidiTrack[], fallbackIdx: number): number {
+  if (tracks.length === 0) return 0;
+  // Prefer explicit guitar tracks (acoustic/easy first, then electric)
+  const explicit = tracks.findIndex(
+    (t) => !t.isDrum && (t.category === 'guitar-acoustic' || t.category === 'guitar-electric') && t.notes.length > 0
+  );
+  if (explicit !== -1) return explicit;
+
+  // Fallback: non-drum, non-bass track in guitar pitch register (E2=40..E5=76)
+  let bestIdx = fallbackIdx;
+  let bestScore = -Infinity;
+  for (let i = 0; i < tracks.length; i++) {
+    const t = tracks[i];
+    if (t.isDrum || t.category === 'bass' || t.notes.length === 0) continue;
+    const avgPitch = t.notes.reduce((sum, n) => sum + n.pitch, 0) / t.notes.length;
+    const regScore = avgPitch >= 45 && avgPitch <= 70 ? 2 : 0;
+    const score = regScore + Math.min(1, t.notes.length / 100);
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function detectBassTrackIndex(tracks: MidiTrack[], fallbackIdx: number): number {
+  if (tracks.length === 0) return 0;
+  // Prefer explicit bass track
+  const explicit = tracks.findIndex((t) => !t.isDrum && t.category === 'bass' && t.notes.length > 0);
+  if (explicit !== -1) return explicit;
+
+  // Fallback: lowest average pitch non-drum track
+  let bestIdx = fallbackIdx;
+  let lowestAvg = Infinity;
+  for (let i = 0; i < tracks.length; i++) {
+    const t = tracks[i];
+    if (t.isDrum || t.notes.length === 0) continue;
+    const avgPitch = t.notes.reduce((sum, n) => sum + n.pitch, 0) / t.notes.length;
+    if (avgPitch < lowestAvg) {
+      lowestAvg = avgPitch;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
 export function parseMidiBuffer(
   buffer: ArrayBuffer,
   options: { id: string; title: string; artist?: string; keyLabel?: string; isBuiltIn?: boolean }
@@ -516,6 +562,8 @@ export function parseMidiBuffer(
   }
 
   const defaultVocalTrackIndex = detectVocalTrackIndex(tracks);
+  const defaultGuitarTrackIndex = detectGuitarTrackIndex(tracks, defaultVocalTrackIndex);
+  const defaultBassTrackIndex = detectBassTrackIndex(tracks, defaultVocalTrackIndex);
   const vocalTrack = tracks[defaultVocalTrackIndex];
 
   // Attach embedded MIDI lyrics (if present in user-imported MIDI files)
@@ -596,6 +644,8 @@ export function parseMidiBuffer(
     tempos,
     tracks,
     defaultVocalTrackIndex,
+    defaultGuitarTrackIndex,
+    defaultBassTrackIndex,
     sections,
     chords: [],
     lyricLines,

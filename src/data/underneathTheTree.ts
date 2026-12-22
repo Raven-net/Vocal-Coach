@@ -489,5 +489,93 @@ export function enrichUnderneathTheTree(song: ParsedSong): ParsedSong {
   lines.sort((a, b) => a.startTime - b.startTime);
   song.lyricLines = lines;
 
+  // Annotate exact sheet-music TAB positions (matching MusicXML & PDFs) for Guitar 1, Guitar 2 Triads (D-G-B), and E-Bass
+  annotateUnderneathTheTreeTabs(song);
+
   return song;
+}
+
+const GUITAR_1_EXACT_TABS: Record<number, { string: number; fret: number }> = {
+  55: { string: 3, fret: 0 }, // G3
+  56: { string: 3, fret: 1 }, // Ab3
+  57: { string: 3, fret: 2 }, // A3
+  58: { string: 3, fret: 3 }, // Bb3
+  59: { string: 2, fret: 0 }, // B3
+  60: { string: 2, fret: 1 }, // C4
+  62: { string: 2, fret: 3 }, // D4
+  64: { string: 1, fret: 0 }, // E4
+  65: { string: 1, fret: 1 }, // F4
+  67: { string: 1, fret: 3 }, // G4
+};
+
+const GUITAR_2_DGB_TRIAD_TABS: Record<string, { string: number; fret: number }[]> = {
+  '53,56,60': [{ string: 4, fret: 3 }, { string: 3, fret: 1 }, { string: 2, fret: 1 }], // Fm
+  '55,59,62': [{ string: 4, fret: 5 }, { string: 3, fret: 4 }, { string: 2, fret: 3 }], // G
+  '55,60,64': [{ string: 4, fret: 5 }, { string: 3, fret: 5 }, { string: 2, fret: 5 }], // C
+  '55,59,64': [{ string: 4, fret: 5 }, { string: 3, fret: 4 }, { string: 2, fret: 5 }], // Em
+  '53,58,62': [{ string: 4, fret: 3 }, { string: 3, fret: 3 }, { string: 2, fret: 3 }], // Bb
+  '53,57,62': [{ string: 4, fret: 3 }, { string: 3, fret: 2 }, { string: 2, fret: 3 }], // Dm
+  '54,58,63': [{ string: 4, fret: 4 }, { string: 3, fret: 3 }, { string: 2, fret: 4 }], // Ebm
+  '54,57,60': [{ string: 4, fret: 4 }, { string: 3, fret: 2 }, { string: 2, fret: 1 }], // F#m7b5
+  '56,59,64': [{ string: 4, fret: 6 }, { string: 3, fret: 4 }, { string: 2, fret: 5 }], // E
+  '57,60,64': [{ string: 4, fret: 7 }, { string: 3, fret: 5 }, { string: 2, fret: 5 }], // Am
+  '54,57,62': [{ string: 4, fret: 4 }, { string: 3, fret: 2 }, { string: 2, fret: 3 }], // D
+};
+
+const BASS_EXACT_TABS: Record<number, { string: number; fret: number }> = {
+  28: { string: 4, fret: 0 }, // E1
+  29: { string: 4, fret: 1 }, // F1
+  30: { string: 4, fret: 2 }, // F#1
+  31: { string: 4, fret: 3 }, // G1
+  32: { string: 4, fret: 4 }, // Ab1
+  33: { string: 3, fret: 0 }, // A1
+  34: { string: 3, fret: 1 }, // Bb1
+  36: { string: 3, fret: 3 }, // C2
+  38: { string: 2, fret: 0 }, // D2
+  39: { string: 2, fret: 1 }, // Eb2
+  40: { string: 2, fret: 2 }, // E2
+};
+
+function annotateUnderneathTheTreeTabs(song: ParsedSong): void {
+  for (const track of song.tracks) {
+    const lower = track.name.toLowerCase();
+    if (lower.includes('gitarre 1')) {
+      for (const n of track.notes) {
+        const pos = GUITAR_1_EXACT_TABS[n.pitch];
+        if (pos) {
+          n.string = pos.string;
+          n.fret = pos.fret;
+        }
+      }
+    } else if (lower.includes('gitarre 2') || lower.includes('triad')) {
+      // Group simultaneous triad notes by startTick
+      let i = 0;
+      while (i < track.notes.length) {
+        const group: MidiNote[] = [track.notes[i]];
+        let j = i + 1;
+        while (j < track.notes.length && Math.abs(track.notes[j].startTick - track.notes[i].startTick) <= 10) {
+          group.push(track.notes[j]);
+          j++;
+        }
+        group.sort((a, b) => a.pitch - b.pitch);
+        const key = group.map((n) => n.pitch).join(',');
+        const positions = GUITAR_2_DGB_TRIAD_TABS[key];
+        if (positions && positions.length === group.length) {
+          for (let k = 0; k < group.length; k++) {
+            group[k].string = positions[k].string;
+            group[k].fret = positions[k].fret;
+          }
+        }
+        i = j;
+      }
+    } else if (track.category === 'bass') {
+      for (const n of track.notes) {
+        const pos = BASS_EXACT_TABS[n.pitch];
+        if (pos) {
+          n.string = pos.string;
+          n.fret = pos.fret;
+        }
+      }
+    }
+  }
 }
