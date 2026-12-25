@@ -214,7 +214,12 @@ export class MidiSynthEngine {
       if (lower.includes('recht') || lower.includes('right')) return 0.18;
     }
     if (cat === 'guitar-acoustic') return -0.3;
-    if (cat === 'guitar-electric') return 0.3;
+    if (cat === 'guitar-electric') {
+      if (lower.includes('rhythmus') || lower.includes('rhythm')) return -0.28;
+      if (lower.includes('solo')) return 0.25;
+      return 0.3;
+    }
+    if (cat === 'synth') return -0.15;
     return 0;
   }
 

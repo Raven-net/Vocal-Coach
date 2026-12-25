@@ -1,5 +1,12 @@
-const CACHE_NAME = 'band-coach-v3';
-const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg', './songs/Underneath_the_Tree_C_Dur_Band.mid'];
+const CACHE_NAME = 'band-coach-v4';
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icon.svg',
+  './songs/Underneath_the_Tree_C_Dur_Band.mid',
+  './songs/Californication_Band.mid',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

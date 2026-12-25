@@ -63,6 +63,7 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
   if (!open) return null;
 
   const anySolo = mixStates.some((m) => m.solo);
+  const hasPiano = tracks.some((t) => t.category === 'piano');
   const activeRoleBadge =
     practiceMode === 'guitar'
       ? 'Gitarren-Spur'
@@ -121,7 +122,7 @@ export const TrackMixerSheet: React.FC<TrackMixerSheetProps> = ({
               onClick={() => onApplyPreset('piano')}
               className="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-xs font-semibold text-sky-300 border border-sky-500/35 transition active:scale-95"
             >
-              🎹 Nur Klavier
+              {hasPiano ? '🎹 Nur Klavier' : '🥁 Bass & Drums'}
             </button>
             <button
               type="button"

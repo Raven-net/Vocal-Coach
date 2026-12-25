@@ -42,7 +42,11 @@ import {
   saveStoredSong,
   type StoredCustomSong,
 } from './data/songStorage';
-import { enrichUnderneathTheTree } from './data/underneathTheTree';
+import {
+  BUILT_IN_SONGS,
+  DEFAULT_BUILTIN_SONG_ID,
+  findBuiltInSong,
+} from './data/builtInSongs';
 import { VocalScoringEngine } from './engine/scoringEngine';
 import { mapNotesToTab } from './engine/tabMapper';
 import { TabScoringEngine } from './engine/tabScoringEngine';
@@ -57,8 +61,6 @@ import type {
   TrackMixState,
 } from './types/music';
 
-const BUILTIN_SONG_ID = 'underneath-the-tree-c-dur';
-const BUILTIN_MIDI_URL = './songs/Underneath_the_Tree_C_Dur_Band.mid';
 const AUDIO_PREFS_KEY = 'bandcoach-audio-prefs-v1';
 
 const DEFAULT_SETTINGS: PracticeSettings = {
@@ -131,7 +133,7 @@ export default function App() {
   // Song & Practice Mode state
   const [song, setSong] = useState<ParsedSong | null>(null);
   const [customSongs, setCustomSongs] = useState<StoredCustomSong[]>([]);
-  const [activeSongId, setActiveSongId] = useState<string>(BUILTIN_SONG_ID);
+  const [activeSongId, setActiveSongId] = useState<string>(DEFAULT_BUILTIN_SONG_ID);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('vocal');
 
@@ -334,28 +336,32 @@ export default function App() {
     [getDefaultTrackForMode]
   );
 
-  // Load built-in Underneath the Tree + stored custom songs on mount
-  const loadBuiltInSong = useCallback(async () => {
-    try {
-      setLoadError(null);
-      const res = await fetch(BUILTIN_MIDI_URL);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const buf = await res.arrayBuffer();
-      const parsed = parseMidiBuffer(buf, {
-        id: BUILTIN_SONG_ID,
-        title: 'Underneath the Tree',
-        artist: 'Kelly Clarkson',
-        keyLabel: 'C-Dur • 160 BPM',
-        isBuiltIn: true,
-      });
-      enrichUnderneathTheTree(parsed);
-      activateParsedSong(parsed);
-    } catch (err) {
-      setLoadError(
-        `Standard-MIDI konnte nicht geladen werden (${err instanceof Error ? err.message : 'Unbekannter Fehler'}).`
-      );
-    }
-  }, [activateParsedSong]);
+  // Load any built-in song (Underneath the Tree, Californication, ...) from public/songs
+  const loadBuiltInSong = useCallback(
+    async (songId: string = DEFAULT_BUILTIN_SONG_ID) => {
+      const entry = findBuiltInSong(songId) ?? BUILT_IN_SONGS[0];
+      try {
+        setLoadError(null);
+        const res = await fetch(entry.midiUrl);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        const parsed = parseMidiBuffer(buf, {
+          id: entry.id,
+          title: entry.title,
+          artist: entry.artist,
+          keyLabel: entry.keyLabel,
+          isBuiltIn: true,
+        });
+        entry.enrich(parsed);
+        activateParsedSong(parsed);
+      } catch (err) {
+        setLoadError(
+          `Standard-MIDI „${entry.title}“ konnte nicht geladen werden (${err instanceof Error ? err.message : 'Unbekannter Fehler'}).`
+        );
+      }
+    },
+    [activateParsedSong]
+  );
 
   useEffect(() => {
     void loadBuiltInSong();
@@ -559,8 +565,10 @@ export default function App() {
       const l = name.toLowerCase();
       if (l.includes('ganz einfach')) return 0;
       if (l.includes('leicht')) return 1;
+      if (l.includes('rhythmus') || l.includes('rhythm')) return 1;
       if (l.includes('akkord') || l.includes('triad')) return 2;
-      return 3;
+      if (l.includes('solo')) return 3;
+      return 4;
     };
     return [...list].sort((a, b) => rank(a.displayName) - rank(b.displayName) || a.index - b.index);
   }, [song]);
@@ -862,7 +870,11 @@ export default function App() {
             return { ...m, muted: i === activeTrackIndex, solo: false };
           }
           if (preset === 'piano') {
-            return { ...m, muted: track.category !== 'piano', solo: false };
+            const hasPiano = song.tracks.some((tr) => tr.category === 'piano');
+            if (hasPiano) {
+              return { ...m, muted: track.category !== 'piano', solo: false };
+            }
+            return { ...m, muted: track.category !== 'bass' && !track.isDrum, solo: false };
           }
           return { ...m, muted: i !== activeTrackIndex, solo: false };
         })
@@ -925,8 +937,8 @@ export default function App() {
 
   const handleSelectSong = useCallback(
     async (id: string) => {
-      if (id === BUILTIN_SONG_ID) {
-        await loadBuiltInSong();
+      if (findBuiltInSong(id)) {
+        await loadBuiltInSong(id);
         return;
       }
       const found = customSongs.find((c) => c.id === id);
@@ -995,13 +1007,13 @@ export default function App() {
 
   const libraryItems = useMemo(
     () => [
-      {
-        id: BUILTIN_SONG_ID,
-        title: 'Underneath the Tree',
-        artist: 'Kelly Clarkson',
-        keyLabel: 'C-Dur • 160 BPM',
+      ...BUILT_IN_SONGS.map((b) => ({
+        id: b.id,
+        title: b.title,
+        artist: b.artist,
+        keyLabel: b.keyLabel,
         isBuiltIn: true,
-      },
+      })),
       ...customSongs.map((c) => ({
         id: c.id,
         title: c.title,

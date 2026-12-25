@@ -3,6 +3,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { midiToFrequency, parseMidiBuffer } from '../audio/midiParser';
 import { detectChordMatch, detectPitchYIN } from '../audio/pitchDetector';
+import { BUILT_IN_SONGS } from '../data/builtInSongs';
+import { enrichCalifornication } from '../data/californication';
 import { parseLrcLyrics } from '../data/songStorage';
 import { enrichUnderneathTheTree } from '../data/underneathTheTree';
 import { VocalScoringEngine } from '../engine/scoringEngine';
@@ -61,6 +63,122 @@ describe('MIDI Parser & Underneath the Tree enrichment', () => {
     expect(parsed.lyricLines.some((l) => l.text.includes("You're here where you should be."))).toBe(true);
     expect(parsed.lyricLines.some((l) => l.text.includes("Tonight, I'm gonna hold you close."))).toBe(true);
     expect(parsed.lyricLines.some((l) => l.text.includes('All of me.'))).toBe(true);
+  });
+
+  it('parses Californication (all 6 tracks, 20 sections, 96 BPM, 130 bars) and maps lyrics, chords, and exact TABs', () => {
+    const midiPath = path.resolve(__dirname, '../../public/songs/Californication_Band.mid');
+    const raw = fs.readFileSync(midiPath);
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+
+    const calEntry = BUILT_IN_SONGS.find((s) => s.id === 'californication-am');
+    expect(calEntry).toBeDefined();
+
+    const parsed = parseMidiBuffer(ab, {
+      id: calEntry!.id,
+      title: calEntry!.title,
+      artist: calEntry!.artist,
+      keyLabel: calEntry!.keyLabel,
+      isBuiltIn: true,
+    });
+    enrichCalifornication(parsed);
+
+    expect(parsed.initialBpm).toBe(96);
+    expect(parsed.totalBars).toBe(130);
+    expect(parsed.tracks.length).toBe(6);
+    expect(parsed.sections.length).toBe(20);
+    expect(parsed.defaultVocalTrackIndex).toBe(0);
+    expect(parsed.defaultGuitarTrackIndex).toBe(1);
+    expect(parsed.defaultBassTrackIndex).toBe(3);
+
+    // Track display names & categories
+    expect(parsed.tracks.map((t) => t.displayName)).toEqual([
+      'Gesang (Melodie)',
+      'Rhythmus-Gitarre',
+      'Solo-Gitarre',
+      'E-Bass',
+      'Synth',
+      'Schlagzeug (Drums)',
+    ]);
+
+    // Vocal track verification (F3=53 .. E4=64)
+    const vocalTrack = parsed.tracks[0];
+    expect(vocalTrack.category).toBe('vocal');
+    expect(vocalTrack.notes.length).toBe(486);
+    expect(vocalTrack.minPitch).toBe(53);
+    expect(vocalTrack.maxPitch).toBe(64);
+    expect(vocalTrack.notes[0].lyric).toBe('Psy-');
+    expect(vocalTrack.notes[vocalTrack.notes.length - 1].lyric).toBe('-on');
+
+    // Synced Karaoke lines, instrumental cues & chord timeline
+    expect(parsed.lyricLines.length).toBeGreaterThanOrEqual(69);
+    expect(parsed.chords.length).toBeGreaterThan(140);
+    expect(parsed.lyricLines.some((l) => l.text.includes('Psychic spies from China,'))).toBe(true);
+    expect(parsed.lyricLines.some((l) => l.text.includes('First born unicorn'))).toBe(true);
+    expect(parsed.lyricLines.some((l) => l.text.includes('Hard core soft porn'))).toBe(true);
+    expect(parsed.lyricLines.some((l) => l.text.includes('Dream of Californication'))).toBe(true);
+    expect(parsed.lyricLines.some((l) => l.isCue && l.text.includes('Gitarren-Solo'))).toBe(true);
+
+    // Rhythm Guitar TAB mapping: every note has explicit sheet-music (string, fret)
+    const rhythmTrack = parsed.tracks[1];
+    expect(rhythmTrack.notes.every((n) => n.string !== undefined && n.fret !== undefined)).toBe(true);
+    const rhythmTab = mapNotesToTab(rhythmTrack.notes, 'guitar', 0, parsed.chords);
+    expect(rhythmTab.strings.length).toBe(6);
+    expect(rhythmTab.tabNotes.length).toBe(rhythmTrack.notes.length);
+    // Bar 1 Am arpeggio: A0 (5,0), D2 (4,2), B0 (2,0), B1 (2,1)
+    expect(rhythmTab.tabNotes.slice(0, 4).map((n) => [n.stringNumber, n.fret])).toEqual([
+      [5, 0],
+      [4, 2],
+      [2, 0],
+      [2, 1],
+    ]);
+    // Bar 2 Fmaj7 arpeggio: E1 (6,1), A3 (5,3), G0 (3,0), G2 (3,2)
+    expect(rhythmTab.tabNotes.slice(4, 8).map((n) => [n.stringNumber, n.fret])).toEqual([
+      [6, 1],
+      [5, 3],
+      [3, 0],
+      [3, 2],
+    ]);
+
+    // Solo Guitar TAB mapping (Bars 85-101)
+    const soloTrack = parsed.tracks[2];
+    expect(soloTrack.category).toBe('guitar-electric');
+    expect(soloTrack.notes.every((n) => n.string !== undefined && n.fret !== undefined)).toBe(true);
+    const soloTab = mapNotesToTab(soloTrack.notes, 'guitar', 0, parsed.chords);
+    expect(soloTab.tabNotes.length).toBe(soloTrack.notes.length);
+    // Bar 85 opening: B10 (2,10), e9 (1,9), G11 (3,11), G13 bend (3,13)
+    expect(soloTab.tabNotes.slice(0, 4).map((n) => [n.stringNumber, n.fret])).toEqual([
+      [2, 10],
+      [1, 9],
+      [3, 11],
+      [3, 13],
+    ]);
+    // Final resolution note on Bar 101: B10 (A4 = 69)
+    expect(soloTab.tabNotes[soloTab.tabNotes.length - 1]).toMatchObject({
+      stringNumber: 2,
+      fret: 10,
+      pitch: 69,
+    });
+
+    // E-Bass TAB mapping: every note has explicit sheet-music (string, fret) including fret 20 octave slide
+    const bassTrack = parsed.tracks[3];
+    expect(bassTrack.category).toBe('bass');
+    expect(bassTrack.notes.every((n) => n.string !== undefined && n.fret !== undefined)).toBe(true);
+    const bassTab = mapNotesToTab(bassTrack.notes, 'bass', 0, parsed.chords);
+    expect(bassTab.strings.length).toBe(4);
+    expect(bassTab.tabNotes.length).toBe(bassTrack.notes.length);
+    // Bar 1 iconic Flea riff: D7, D7, G9, G9, G7-G9-G7 triplet, D10
+    expect(bassTab.tabNotes.slice(0, 8).map((n) => [n.stringNumber, n.fret])).toEqual([
+      [2, 7],
+      [2, 7],
+      [1, 9],
+      [1, 9],
+      [1, 7],
+      [1, 9],
+      [1, 7],
+      [2, 10],
+    ]);
+    // Iconic Bar 76 & 122 octave slide up to A-string fret 20 (F3 = 53)
+    expect(bassTab.tabNotes.some((n) => n.stringNumber === 3 && n.fret === 20 && n.pitch === 53)).toBe(true);
   });
 });
 
